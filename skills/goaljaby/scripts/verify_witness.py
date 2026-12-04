@@ -334,6 +334,7 @@ def witness(a):
     try:
         clone = os.path.join(tmp, "work")
         clone_at(repo, work_sha, clone)
+        env = isolated_env(os.path.join(tmp, "home"))
         # 0) 준비 단계(의존성 설치·미리 빌드된 바이너리 받기) — CI처럼 검사 전에 돌린다.
         setup = [re.sub(r"^`(.+)`$", r"\1", x).strip() for x in section_lines(ver_md, SETUP_HEADINGS)]
         setup_ok = True
@@ -348,7 +349,6 @@ def witness(a):
         if auto:
             gates = gates + auto
             rep["notes"].append(f"CI 워크플로에서 검사 명령 {len(auto)}개를 자동으로 더함: " + ", ".join(c for _, c in auto)[:400])
-        env = isolated_env(os.path.join(tmp, "home"))
 
         # 1) 보호 산출물 해시(전)
         before = {}

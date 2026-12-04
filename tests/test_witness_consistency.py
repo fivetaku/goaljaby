@@ -249,5 +249,24 @@ class EnvFailureTest(unittest.TestCase):
         self.assertTrue(m.same_failure(work, seed))
         self.assertFalse(m.same_failure("AssertionError: 3 != 4", "Error: Cannot find module './dag'"))
 
+
+class SetupSectionTest(unittest.TestCase):
+    def test_setup_runs_before_checks_in_clean_clone(self):
+        import tempfile, subprocess as sp
+        root = tempfile.mkdtemp(prefix="wt-setup-")
+        repo = os.path.join(root, "repo"); prd = os.path.join(root, "prd"); os.makedirs(repo); os.makedirs(prd)
+        g = lambda *a: sp.run(["git", "-C", repo, *a], check=True, capture_output=True,
+                              env={**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@l", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@l"})
+        g("init", "-q"); open(os.path.join(repo, "a.txt"), "w").write("a"); g("add", "-A"); g("commit", "-qm", "seed"); g("tag", "seed")
+        open(os.path.join(repo, "check.sh"), "w").write("test -f prepared.flag\n"); g("add", "-A"); g("commit", "-qm", "work"); g("tag", "work")
+        json.dump([{"id": "AC-01", "criterion": "c", "check_command": "sh check.sh", "passes": False, "evidence": ""}], open(os.path.join(prd, "acceptance.json"), "w"))
+        open(os.path.join(prd, "VERIFY.md"), "w").write("# VERIFY\n\n## 준비\n\n- `touch prepared.flag`\n")
+        out = os.path.join(root, "r.json")
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "goaljaby", "scripts", "verify_witness.py")
+        p = sp.run([sys.executable, script, "--repo", repo, "--seed", "seed", "--work", "work", "--prd", prd, "--out", out, "--timeout", "120"], capture_output=True, text=True)
+        rep = json.load(open(out))
+        self.assertEqual(rep["verdict"], "ACCEPT", p.stdout + p.stderr + json.dumps(rep, ensure_ascii=False)[:800])
+        shutil.rmtree(root, ignore_errors=True)
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
