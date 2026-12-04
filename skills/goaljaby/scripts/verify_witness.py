@@ -237,23 +237,50 @@ def _norm_text(t):
     return _UUID_RX.sub("<uuid>", _TS_RX.sub("<ts>", t))
 
 
-def _json_kept(seed_v, work_v):
-    """seed 값이 결과물에 그대로 남았는지. 객체는 키 추가 허용, 휘발 키는 무시."""
+def _json_kept(seed_v, work_v, volatile=frozenset(), at=()):
+    """seed 값이 결과물에 그대로 남았는지. 객체는 키 추가 허용, 휘발 키·seed끼리도 달라지는 경로는 무시."""
+    if at in volatile:
+        return True
     if isinstance(seed_v, dict) and isinstance(work_v, dict):
         for k, v in seed_v.items():
             if k in _VOLATILE_KEYS:
                 continue
-            if k not in work_v or not _json_kept(v, work_v[k]):
+            if k not in work_v or not _json_kept(v, work_v[k], volatile, at + (k,)):
                 return False
         return True
     if isinstance(seed_v, list) and isinstance(work_v, list):
-        return len(seed_v) <= len(work_v) and all(_json_kept(a, b) for a, b in zip(seed_v, work_v))
+        return len(seed_v) <= len(work_v) and all(_json_kept(a, b, volatile, at + ("[]",)) for a, b in zip(seed_v, work_v))
     if isinstance(seed_v, str) and isinstance(work_v, str):
         return _norm_text(seed_v) == _norm_text(work_v)
     return seed_v == work_v
 
 
-def compare_preserved(seed_path, work_path, seed_root=None, work_root=None):
+def _volatile_paths(a, b, at=()):
+    """seed를 두 번 돌린 결과 a·b에서 값이 다른 JSON 경로(목록 위치는 [])를 모은다 — 실행마다 바뀌는 값."""
+    out = set()
+    if isinstance(a, dict) and isinstance(b, dict):
+        for k in set(a) | set(b):
+            if k not in a or k not in b:
+                out.add(at + (k,))
+            else:
+                out |= _volatile_paths(a[k], b[k], at + (k,))
+    elif isinstance(a, list) and isinstance(b, list):
+        for x, y in zip(a, b):
+            out |= _volatile_paths(x, y, at + ("[]",))
+    elif _norm_text(str(a)) != _norm_text(str(b)) if isinstance(a, str) and isinstance(b, str) else a != b:
+        out.add(at)
+    return out
+
+
+def _load_json_any(path):
+    with open(path, encoding="utf-8", errors="replace") as f:
+        t = f.read()
+    if path.endswith(".jsonl"):
+        return [json.loads(x) for x in t.splitlines() if x.strip()]
+    return json.loads(t)
+
+
+def compare_preserved(seed_path, work_path, seed_root=None, work_root=None, volatile=frozenset()):
     """(같음 여부, 설명). JSON/JSONL은 seed 값 보존(키 추가 허용), 그 밖은 시각·UUID 정규화 후 내용 비교.
     seed·결과물 클론의 절대 경로는 같은 자리표시로 바꿔 비교한다(기록에 경로가 들어가는 경우)."""
     if not os.path.exists(work_path):
@@ -273,10 +300,17 @@ def compare_preserved(seed_path, work_path, seed_root=None, work_root=None):
         if seed_path.endswith(".jsonl"):
             ra = [json.loads(x) for x in a.splitlines() if x.strip()]
             rb = [json.loads(x) for x in b.splitlines() if x.strip()]
-            ok = len(ra) <= len(rb) and all(_json_kept(x, y) for x, y in zip(ra, rb))
-            return ok, "" if ok else "JSONL 기존 값이 바뀜"
+            # 기존 행이 순서대로 모두 남아 있으면 보존(행 추가·중간 삽입 허용 — 감사 로그에 새 이벤트가 끼는 경우)
+            j = 0
+            for x in ra:
+                while j < len(rb) and not _json_kept(x, rb[j], volatile, ("[]",)):
+                    j += 1
+                if j >= len(rb):
+                    return False, f"JSONL 기존 행이 바뀌거나 사라짐: {json.dumps(x, ensure_ascii=False)[:160]}"
+                j += 1
+            return True, ""
         if seed_path.endswith(".json"):
-            ok = _json_kept(json.loads(a), json.loads(b))
+            ok = _json_kept(json.loads(a), json.loads(b), volatile)
             return ok, "" if ok else "JSON 기존 값이 바뀜"
     except ValueError:
         pass
@@ -538,9 +572,15 @@ def witness(a):
                         if fd["claim"].startswith(f"{cid} 검사가 실패함"):
                             fd["claim"] += " — seed에서는 통과(회귀)"
             # 6) 차분 실행 — 같은 시나리오를 seed와 결과물에서 돌려 기존 기록이 보존되는지
+            seed2_dir = None
+            if diff_runs:
+                # 노이즈 마스크: 준비가 끝난 seed를 복사해 같은 시나리오를 한 번 더 돌리고, 두 seed끼리도 다른 값은 비교에서 뺀다
+                seed2_dir = os.path.join(tmp, "seed2")
+                if subprocess.run(["cp", "-cR", seed_dir, seed2_dir], capture_output=True).returncode != 0:
+                    shutil.copytree(seed_dir, seed2_dir, symlinks=True, dirs_exist_ok=True)
             for i, (cmd, pats) in enumerate(diff_runs, 1):
                 outs = {}
-                for side, cwd, e in (("seed", seed_dir, seed_env), ("work", clone, env)):
+                for side, cwd, e in (("seed", seed_dir, seed_env), ("seed2", seed2_dir, seed_env), ("work", clone, env)):
                     code, out = run_cmd(cmd, cwd, e, left())
                     outs[side] = (code, out)
                 row = {"id": f"DIFF:{i}", "cmd": cmd, "paths": pats, "status": "pass", "compared": [], "changed": []}
@@ -554,7 +594,21 @@ def witness(a):
                         if not seed_files:
                             rep["notes"].append(f"DIFF:{i}: seed 실행 뒤 `{pat}`에 맞는 파일 없음")
                         for rel in seed_files:
-                            ok, why = compare_preserved(os.path.join(seed_dir, rel), os.path.join(clone, rel), seed_dir, clone)
+                            vol = frozenset()
+                            s1, s2 = os.path.join(seed_dir, rel), os.path.join(seed2_dir, rel)
+                            if os.path.exists(s2):
+                                same_seed, _ = compare_preserved(s1, s2, seed_dir, seed2_dir)
+                                if not same_seed:
+                                    try:
+                                        def _root_norm(v, r):
+                                            return json.loads(json.dumps(v).replace(os.path.realpath(r), "<clone>").replace(r, "<clone>"))
+                                        vol = frozenset(_volatile_paths(_root_norm(_load_json_any(s1), seed_dir),
+                                                                        _root_norm(_load_json_any(s2), seed2_dir)))
+                                        row.setdefault("volatile", {})[rel] = sorted("/".join(map(str, v)) for v in vol)[:20]
+                                    except ValueError:
+                                        rep["notes"].append(f"DIFF:{i}: `{rel}`은 seed끼리도 달라 비교에서 뺌(실행마다 바뀌는 파일)")
+                                        continue
+                            ok, why = compare_preserved(s1, os.path.join(clone, rel), seed_dir, clone, vol)
                             row["compared"].append(rel)
                             if not ok:
                                 row["changed"].append({"path": rel, "why": why})
@@ -567,6 +621,8 @@ def witness(a):
                                                 "observed": True})
                 rep.setdefault("differential", []).append(row)
             shutil.rmtree(seed_dir, ignore_errors=True)
+            if seed2_dir:
+                shutil.rmtree(seed2_dir, ignore_errors=True)
     except Exception as e:  # 클론·git 실패 등 — 판정 불가
         rep["unknowns"].append(f"증인 실행 오류: {e}")
     finally:

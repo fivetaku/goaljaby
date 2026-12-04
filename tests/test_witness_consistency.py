@@ -312,7 +312,20 @@ class ComparePreservedPathTest(unittest.TestCase):
         self.assertTrue(m.compare_preserved(os.path.join(sd, "i.jsonl"), os.path.join(wd, "i.jsonl"), sd, wd)[0])
         open(os.path.join(wd, "i.jsonl"), "w").write(json.dumps({"path": wd + "/s.md", "sha256": "b"}) + "\n")
         self.assertFalse(m.compare_preserved(os.path.join(sd, "i.jsonl"), os.path.join(wd, "i.jsonl"), sd, wd)[0])
+        # 감사 로그 중간에 새 행이 끼어도 기존 행이 순서대로 남아 있으면 보존
+        open(os.path.join(sd, "a.jsonl"), "w").write("".join(json.dumps({"e": k}) + "\n" for k in ("a", "b", "c")))
+        open(os.path.join(wd, "a.jsonl"), "w").write("".join(json.dumps({"e": k}) + "\n" for k in ("a", "NEW", "b", "c")))
+        self.assertTrue(m.compare_preserved(os.path.join(sd, "a.jsonl"), os.path.join(wd, "a.jsonl"), sd, wd)[0])
+        open(os.path.join(wd, "a.jsonl"), "w").write("".join(json.dumps({"e": k}) + "\n" for k in ("a", "c")))
+        self.assertFalse(m.compare_preserved(os.path.join(sd, "a.jsonl"), os.path.join(wd, "a.jsonl"), sd, wd)[0])
         shutil.rmtree(root, ignore_errors=True)
+
+
+class DifferentialNoiseMaskTest(DifferentialRunTest):
+    def test_values_that_change_every_run_are_masked(self):
+        rnd = 'printf "%s" "$1" > rec/stage.md; echo "{\\"stage\\":\\"p\\",\\"mutation_id\\":\\"$(od -An -N8 -tx1 /dev/urandom | tr -d \\" \\\\n\\")\\"}" > rec/index.jsonl'
+        rep = self._run(rnd + "\n# work", seed_tool=rnd)
+        self.assertEqual(rep["verdict"], "ACCEPT", json.dumps(rep, ensure_ascii=False)[:700])
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)
