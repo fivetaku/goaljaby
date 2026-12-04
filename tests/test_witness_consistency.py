@@ -327,5 +327,39 @@ class DifferentialNoiseMaskTest(DifferentialRunTest):
         rep = self._run(rnd + "\n# work", seed_tool=rnd)
         self.assertEqual(rep["verdict"], "ACCEPT", json.dumps(rep, ensure_ascii=False)[:700])
 
+
+class DifferentialDerivedHashTest(unittest.TestCase):
+    def test_hash_of_intended_output_may_change(self):
+        import tempfile, subprocess as sp
+        root = tempfile.mkdtemp(prefix="wt-derived-")
+        repo = os.path.join(root, "repo"); prd = os.path.join(root, "prd"); os.makedirs(repo); os.makedirs(prd)
+        env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@l", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@l"}
+        g = lambda *a: sp.run(["git", "-C", repo, *a], check=True, capture_output=True, env=env)
+        tool = ("mkdir -p rec; printf '%s' \"$1\" > rec/stage.md; printf '%s%s' \"$1\" \"$2\" > rec/out.md; "
+                "h=$(shasum -a 256 rec/out.md | cut -c1-64); echo \"{\\\"out_sha\\\":\\\"$h\\\"}\" > rec/state.json\n")
+        open(os.path.join(repo, "tool.sh"), "w").write(tool.replace('"$2"', '""')); g("init", "-q"); g("add", "-A"); g("commit", "-qm", "seed"); g("tag", "seed")
+        open(os.path.join(repo, "tool.sh"), "w").write(tool.replace('"$2"', '"DAG"')); g("add", "-A"); g("commit", "-qm", "work"); g("tag", "work")
+        json.dump([], open(os.path.join(prd, "acceptance.json"), "w"))
+        open(os.path.join(prd, "VERIFY.md"), "w").write("# VERIFY\n\n## 차분 실행\n\n- `sh tool.sh PLAN` | rec/stage.md, rec/state.json\n")
+        out = os.path.join(root, "r.json")
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "goaljaby", "scripts", "verify_witness.py")
+        sp.run([sys.executable, script, "--repo", repo, "--seed", "seed", "--work", "work", "--prd", prd, "--out", out, "--timeout", "120"], capture_output=True)
+        rep = json.load(open(out)); shutil.rmtree(root, ignore_errors=True)
+        self.assertEqual(rep["verdict"], "ACCEPT", json.dumps(rep, ensure_ascii=False)[:800])
+
+
+class CoveredHashTest(unittest.TestCase):
+    def test_hash_covering_a_normally_grown_file_may_change(self):
+        import importlib.util as u
+        sp_ = u.spec_from_file_location("vw3", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "goaljaby", "scripts", "verify_witness.py"))
+        m = u.module_from_spec(sp_); sp_.loader.exec_module(m)
+        a, b = "1" * 64, "2" * 64
+        seed = {"plan": "x", "receipt": {"value": a, "covered_path": "<clone>/st/state.json"}}
+        work = {"plan": "x", "dag": 1, "receipt": {"value": b, "covered_path": "<clone>/st/state.json"}}
+        # 대상 파일이 정상 변경으로 확인되면 허용, 확인되지 않았으면(원문 재작성 등) 거부
+        self.assertTrue(m._json_kept(seed, work, derived=frozenset({"path:st/state.json"})))
+        self.assertFalse(m._json_kept(seed, work, derived=frozenset({"path:st/other.md"})))
+        self.assertFalse(m._json_kept(seed, work))
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

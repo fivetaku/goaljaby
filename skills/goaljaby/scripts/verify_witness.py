@@ -237,22 +237,61 @@ def _norm_text(t):
     return _UUID_RX.sub("<uuid>", _TS_RX.sub("<ts>", t))
 
 
-def _json_kept(seed_v, work_v, volatile=frozenset(), at=()):
-    """seed 값이 결과물에 그대로 남았는지. 객체는 키 추가 허용, 휘발 키·seed끼리도 달라지는 경로는 무시."""
+_HEX64 = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _covered_hash_ok(seed_v, work_v, siblings, derived):
+    """해시 값이 바뀌었어도, 같은 객체에 적힌 대상 경로(`<clone>/…`)가 정상 변경으로 확인된 파일이면 허용한다.
+    `derived`에 `path:<상대경로>`(또는 1차 비교용 `path:*`)로 그 파일이 들어 있어야 한다."""
+    if not (isinstance(seed_v, str) and isinstance(work_v, str) and _HEX64.match(seed_v) and _HEX64.match(work_v)):
+        return False
+    for t in siblings.values():
+        if isinstance(t, str) and t.startswith("<clone>/"):
+            if "path:*" in derived or "path:" + t[len("<clone>/"):] in derived:
+                return True
+    return False
+
+
+def _json_kept(seed_v, work_v, volatile=frozenset(), at=(), derived=frozenset()):
+    """seed 값이 결과물에 그대로 남았는지. 객체는 키 추가 허용, 휘발 키·seed끼리도 달라지는 경로는 무시.
+    `derived`: 결과물에서 바뀌어도 되는 파일(요청이 바꾸는 출력)의 sha256 — 그 해시로 바뀐 값은 정상 파생 변경이다."""
     if at in volatile:
+        return True
+    if isinstance(seed_v, str) and isinstance(work_v, str) and _HEX64.match(seed_v) and _HEX64.match(work_v) \
+            and seed_v != work_v and work_v in derived:
         return True
     if isinstance(seed_v, dict) and isinstance(work_v, dict):
         for k, v in seed_v.items():
             if k in _VOLATILE_KEYS:
                 continue
-            if k not in work_v or not _json_kept(v, work_v[k], volatile, at + (k,)):
+            if k in work_v and _covered_hash_ok(v, work_v[k], work_v, derived):
+                continue
+            if k not in work_v or not _json_kept(v, work_v[k], volatile, at + (k,), derived):
                 return False
         return True
     if isinstance(seed_v, list) and isinstance(work_v, list):
-        return len(seed_v) <= len(work_v) and all(_json_kept(a, b, volatile, at + ("[]",)) for a, b in zip(seed_v, work_v))
+        return len(seed_v) <= len(work_v) and all(_json_kept(a, b, volatile, at + ("[]",), derived) for a, b in zip(seed_v, work_v))
     if isinstance(seed_v, str) and isinstance(work_v, str):
         return _norm_text(seed_v) == _norm_text(work_v)
     return seed_v == work_v
+
+
+def _first_diff(seed_v, work_v, volatile=frozenset(), at=(), derived=frozenset()):
+    """보존 위반이 처음 나오는 JSON 경로와 값(진단용)."""
+    if _json_kept(seed_v, work_v, volatile, at, derived):
+        return None
+    if isinstance(seed_v, dict) and isinstance(work_v, dict):
+        for k, v in seed_v.items():
+            if k in _VOLATILE_KEYS:
+                continue
+            if k not in work_v:
+                return "/".join(map(str, at + (k,))) + " (결과물에 없음)"
+            if _covered_hash_ok(v, work_v[k], work_v, derived):
+                continue
+            d = _first_diff(v, work_v[k], volatile, at + (k,), derived)
+            if d:
+                return d
+    return "/".join(map(str, at)) + f": seed={str(seed_v)[:60]!r} 결과물={str(work_v)[:60]!r}"
 
 
 def _volatile_paths(a, b, at=()):
@@ -280,7 +319,7 @@ def _load_json_any(path):
     return json.loads(t)
 
 
-def compare_preserved(seed_path, work_path, seed_root=None, work_root=None, volatile=frozenset()):
+def compare_preserved(seed_path, work_path, seed_root=None, work_root=None, volatile=frozenset(), derived=frozenset()):
     """(같음 여부, 설명). JSON/JSONL은 seed 값 보존(키 추가 허용), 그 밖은 시각·UUID 정규화 후 내용 비교.
     seed·결과물 클론의 절대 경로는 같은 자리표시로 바꿔 비교한다(기록에 경로가 들어가는 경우)."""
     if not os.path.exists(work_path):
@@ -303,15 +342,16 @@ def compare_preserved(seed_path, work_path, seed_root=None, work_root=None, vola
             # 기존 행이 순서대로 모두 남아 있으면 보존(행 추가·중간 삽입 허용 — 감사 로그에 새 이벤트가 끼는 경우)
             j = 0
             for x in ra:
-                while j < len(rb) and not _json_kept(x, rb[j], volatile, ("[]",)):
+                while j < len(rb) and not _json_kept(x, rb[j], volatile, ("[]",), derived):
                     j += 1
                 if j >= len(rb):
                     return False, f"JSONL 기존 행이 바뀌거나 사라짐: {json.dumps(x, ensure_ascii=False)[:160]}"
                 j += 1
             return True, ""
         if seed_path.endswith(".json"):
-            ok = _json_kept(json.loads(a), json.loads(b), volatile)
-            return ok, "" if ok else "JSON 기존 값이 바뀜"
+            ja, jb = json.loads(a), json.loads(b)
+            ok = _json_kept(ja, jb, volatile, (), derived)
+            return ok, "" if ok else "JSON 기존 값이 바뀜: " + str(_first_diff(ja, jb, volatile, (), derived))[:240]
     except ValueError:
         pass
     na, nb = _norm_text(a), _norm_text(b)
@@ -589,6 +629,24 @@ def witness(a):
                     row["evidence"] = f"seed exit {outs['seed'][0]}, 결과물 exit {outs['work'][0]}: " + (outs["work"][1] or outs["seed"][1])[-300:]
                     rep["unknowns"].append(f"DIFF:{i}: 시나리오가 한쪽에서 실패해 차분 비교 못 함")
                 else:
+                    preserved = {rel for pat in pats for rel in _expand(seed_dir, pat)}
+                    tops = {p.split("/")[0] for p in pats if p and not p.startswith("*")}
+                    derived = set()
+                    for top in tops:
+                        for rel in _expand(clone, os.path.join(top, "**", "*")) + _expand(clone, top):
+                            if rel not in preserved:
+                                h = sha256_path(os.path.join(clone, rel))
+                                if h:
+                                    derived.add(h)
+                    derived |= {"path:" + rel for top in tops
+                                for rel in _expand(clone, os.path.join(top, "**", "*")) if rel not in preserved}
+                    # 1차: 해시 값 변화는 빼고 비교해 정상 변경(키 추가 등)만 있는 보존 파일을 찾는다.
+                    # 그 파일을 대상으로 적은 해시는 2차 비교에서 바뀌어도 된다(파일 내용이 정상적으로 늘어 해시가 바뀜)
+                    for rel in preserved:
+                        if compare_preserved(os.path.join(seed_dir, rel), os.path.join(clone, rel), seed_dir, clone,
+                                             frozenset(), frozenset(derived | {"path:*"}))[0]:
+                            derived.add("path:" + rel)
+                    derived = frozenset(derived)
                     for pat in pats:
                         seed_files = _expand(seed_dir, pat)
                         if not seed_files:
@@ -608,7 +666,7 @@ def witness(a):
                                     except ValueError:
                                         rep["notes"].append(f"DIFF:{i}: `{rel}`은 seed끼리도 달라 비교에서 뺌(실행마다 바뀌는 파일)")
                                         continue
-                            ok, why = compare_preserved(s1, os.path.join(clone, rel), seed_dir, clone, vol)
+                            ok, why = compare_preserved(s1, os.path.join(clone, rel), seed_dir, clone, vol, derived)
                             row["compared"].append(rel)
                             if not ok:
                                 row["changed"].append({"path": rel, "why": why})
