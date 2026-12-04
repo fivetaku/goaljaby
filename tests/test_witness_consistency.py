@@ -233,5 +233,21 @@ class ConsistencyTest(unittest.TestCase):
         self.assertEqual((code, r["missing_in_acceptance"]), (1, ["AC-01.2"]))
 
 
+
+class EnvFailureTest(unittest.TestCase):
+    def test_env_failure_is_unknown(self):
+        import importlib.util as u
+        sp = u.spec_from_file_location("vw", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "goaljaby", "scripts", "verify_witness.py"))
+        m = u.module_from_spec(sp); sp.loader.exec_module(m)
+        self.assertEqual(m.classify_exit(1, "/usr/bin/python3: No module named pytest"), "unknown")
+        self.assertEqual(m.classify_exit(127, "sh: uv: command not found"), "unknown")
+        self.assertEqual(m.classify_exit(1, "AssertionError: 3 != 4"), "fail")
+        self.assertEqual(m.classify_exit(0, ""), "pass")
+        self.assertIsNotNone(m._ssl_context())
+        work = "error: Cannot find module 'pi_natives' from '/tmp/a/work/x.ts'"
+        seed = "error: Cannot find module 'pi_natives' from '/tmp/b/seed/x.ts'"
+        self.assertTrue(m.same_failure(work, seed))
+        self.assertFalse(m.same_failure("AssertionError: 3 != 4", "Error: Cannot find module './dag'"))
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

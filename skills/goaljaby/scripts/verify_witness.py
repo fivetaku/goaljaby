@@ -130,7 +130,65 @@ def isolated_env(home):
         "GIT_CONFIG_NOSYSTEM": "1",
         "CI": "1",
     }
+    # HOME만 격리하고, 사용자가 이미 설치한 파이썬 도구(pytest 등)는 계속 보이게 한다.
+    # 이걸 막으면 결과물 결함이 아닌 "도구 없음"이 실패로 잡혀 정상 결과물을 거절한다(2026-12 재실험).
+    try:
+        import site
+        env["PYTHONUSERBASE"] = os.environ.get("PYTHONUSERBASE") or site.getuserbase()
+    except Exception:
+        pass
+    for k in ("SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE"):
+        if os.environ.get(k):
+            env[k] = os.environ[k]
     return env
+
+
+# 결과물 결함이 아니라 실행 환경 문제(도구·모듈 없음)로 보이는 출력. 이런 실패는 fail이 아니라 unknown이다.
+ENV_FAILURE_RX = re.compile(
+    r"command not found|: not found|No module named '?(pytest|pip|uv|setuptools)\b|"
+    r"No such file or directory: '?(python|node|bun|uv|npm|pnpm|cargo)\b|"
+    r"(uv|bun|node|npm|pnpm|cargo|pytest): (command )?not found")
+
+
+def classify_exit(code, out):
+    """종료 코드와 출력으로 pass/fail/unknown. 127(명령 없음)·환경 문제 출력은 unknown."""
+    if code is None:
+        return "unknown"
+    if code == 0:
+        return "pass"
+    if code == 127 or ENV_FAILURE_RX.search(out or ""):
+        return "unknown"
+    return "fail"
+
+
+def _error_lines(text):
+    lines = [ln.strip() for ln in (text or "").splitlines()]
+    pick = [ln for ln in lines if re.search(r"error|Error|ERROR|exception|Exception|FAIL|cannot|Cannot|not found", ln)]
+    # 경로·숫자·시간은 실행마다 달라지므로 지운다
+    norm = lambda x: re.sub(r"(/[^\s:'\"]+)+|\d+(\.\d+)?(ms|s)?", "#", x)[:160]
+    return {norm(x) for x in pick if len(x) > 8}
+
+
+def same_failure(work_out, seed_out):
+    """결과물 실패와 seed 실패가 같은 오류 줄을 공유하면 기존 문제로 본다."""
+    a, b = _error_lines(work_out), _error_lines(seed_out)
+    return bool(a and b and (a & b))
+
+
+def _ssl_context():
+    """macOS python.org 빌드처럼 기본 인증서가 없는 환경에서도 HTTPS 스모크가 되게 한다."""
+    import ssl
+    cafile = os.environ.get("SSL_CERT_FILE")
+    if not cafile:
+        try:
+            import certifi  # 있으면 쓴다(선택)
+            cafile = certifi.where()
+        except Exception:
+            cafile = "/etc/ssl/cert.pem" if os.path.exists("/etc/ssl/cert.pem") else None
+    try:
+        return ssl.create_default_context(cafile=cafile) if cafile else ssl.create_default_context()
+    except Exception:
+        return None
 
 
 def run_cmd(cmd, cwd, env, timeout):
@@ -183,7 +241,7 @@ def api_call(url, wait=RETRY_WAIT_DEFAULT, max_attempts=3):
         req = urllib.request.Request(url, method="GET", headers={"User-Agent": "goaljaby-witness"})
         retry_after = None
         try:
-            with urllib.request.urlopen(req, timeout=API_TIMEOUT) as r:
+            with urllib.request.urlopen(req, timeout=API_TIMEOUT, context=_ssl_context()) as r:
                 status = r.status
         except urllib.error.HTTPError as e:
             status = e.code
@@ -263,13 +321,14 @@ def witness(a):
                 rep["unknowns"].append(f"{cid}: 브라우저 필요 — 실행하지 않음")
             else:
                 code, out = run_cmd(cmd, clone, env, left())
-                status = "unknown" if code is None else ("pass" if code == 0 else "fail")
+                status = classify_exit(code, out)
                 row = {"id": cid, "cmd": cmd, "exit": code, "status": status, "evidence": out}
                 if status == "fail":
                     rep["findings"].append({"severity": "critical", "claim": f"{cid} 검사가 실패함 (exit {code})",
                                             "evidence": out[-400:], "observed": True})
                 elif status == "unknown":
-                    rep["unknowns"].append(f"{cid}: 시간 초과 또는 실행 못 함")
+                    why = "시간 초과" if code is None else f"실행 환경 문제로 보임(exit {code}, 도구·모듈 없음)"
+                    rep["unknowns"].append(f"{cid}: {why} — 결과물 결함으로 판정하지 않음")
             results[cid] = row
             rep["checks"].append(row)
 
@@ -323,6 +382,13 @@ def witness(a):
                 code, out = run_cmd(cmd, seed_dir, seed_env, left())
                 if code is None:
                     rep["notes"].append(f"{cid}: seed 재실행 시간 초과 — 변별력 미확정")
+                    continue
+                if not is_ci and r["status"] == "fail" and code != 0 and same_failure(r["evidence"], out):
+                    # 변경 전에도 같은 오류로 실패 — 결과물이 만든 결함이 아니라 기존 문제·환경 문제다.
+                    r["status"] = "unknown"
+                    r["evidence"] = (f"[seed {seed_sha[:12]}에서도 같은 오류로 실패 — 기존 문제/환경]\n" + r["evidence"])[-EVIDENCE_CHARS:]
+                    rep["findings"] = [fd for fd in rep["findings"] if not fd["claim"].startswith(f"{cid} 검사가 실패함")]
+                    rep["unknowns"].append(f"{cid}: 변경 전(seed)에도 같은 오류로 실패 — 기존 문제·환경으로 보고 판정 보류")
                     continue
                 if not is_ci and r["status"] == "pass" and code == 0:
                     rep["non_discriminating"].append(cid)
