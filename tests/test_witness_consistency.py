@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""verify_witness.py · check_consistency.py 단위 테스트 (표준 라이브러리 unittest, 로컬 http.server).
+
+실행: python3 tests/test_witness_consistency.py
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ROOT / "skills/goaljaby/scripts"
+WITNESS = SCRIPTS / "verify_witness.py"
+CONSIST = SCRIPTS / "check_consistency.py"
+FIXTURE = ROOT / "tests/fixtures/settings-persistence-prd"
+GIT_ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@l",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@l"}
+
+
+class _H(BaseHTTPRequestHandler):
+    hits = []
+
+    def do_GET(self):
+        _H.hits.append(self.path)
+        code = {"/ok": 200, "/fail": 500, "/rate": 429, "/nf": 404}.get(self.path.split("?")[0], 404)
+        self.send_response(code)
+        if code == 429:
+            self.send_header("Retry-After", "0")
+        self.end_headers()
+        self.wfile.write(b"x")
+
+    def log_message(self, *a):
+        pass
+
+
+def git(d, *args):
+    subprocess.run(["git", "-C", str(d), *args], check=True, capture_output=True, env=GIT_ENV)
+
+
+class WitnessTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.srv = HTTPServer(("127.0.0.1", 0), _H)
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.port = cls.srv.server_port
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="gj-wit-"))
+        self.repo, self.prd = self.root / "repo", self.root / "PRD"
+        self.repo.mkdir()
+        self.prd.mkdir()
+        git(self.repo, "init", "-q")
+
+    def tearDown(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def commit(self, files, tag):
+        for p, s in files.items():
+            (self.repo / p).write_text(s)
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", tag)
+        git(self.repo, "tag", tag)
+
+    def prd_files(self, acc, validation="", verify=""):
+        (self.prd / "acceptance.json").write_text(json.dumps(
+            [{"id": i, "criterion": i, "check_command": c, "passes": False, "evidence": ""} for i, c in acc]))
+        (self.prd / "VALIDATION.md").write_text("# VALIDATION\n\n" + validation)
+        (self.prd / "VERIFY.md").write_text("# VERIFY\n\n" + verify)
+
+    def run_witness(self, timeout=60):
+        out = self.root / "report.json"
+        p = subprocess.run([sys.executable, str(WITNESS), "--repo", str(self.repo), "--seed", "seed",
+                            "--work", "work", "--prd", str(self.prd), "--out", str(out),
+                            "--timeout", str(timeout), "--retry-wait", "0.2"],
+                           capture_output=True, text=True, timeout=120)
+        return p.returncode, json.loads(out.read_text())
+
+    def test_accept_with_iso_times_and_isolated_home(self):
+        self.commit({"seed.txt": "s\n"}, "seed")
+        self.commit({"check.sh": 'test "$HOME" != "%s" || exit 9\nexit 0\n' % os.environ.get("HOME", "")}, "work")
+        self.prd_files([("AC-01", "sh check.sh")], verify=f"## API 스모크\n\n- GET http://127.0.0.1:{self.port}/ok\n")
+        code, rep = self.run_witness()
+        self.assertEqual((code, rep["verdict"]), (0, "ACCEPT"), rep)
+        self.assertEqual(rep["checks"][0]["exit"], 0)
+        self.assertTrue(rep["started_at"].endswith("Z") and rep["ended_at"].endswith("Z"))
+        self.assertEqual(rep["api_smoke"][0]["http_status"], 200)
+
+    def test_untracked_work_changes_do_not_leak(self):
+        self.commit({"seed.txt": "s\n"}, "seed")
+        self.commit({"check.sh": "test ! -f local.txt\n"}, "work")
+        (self.repo / "local.txt").write_text("dirty")  # 커밋 안 된 로컬 파일은 클론에 없어야 한다
+        self.prd_files([("AC-01", "sh check.sh")])
+        code, rep = self.run_witness()
+        self.assertEqual(code, 0, rep)
+
+    def test_fail_check_rejects_and_ci_gate_regression(self):
+        self.commit({"gate.sh": "exit 0\n"}, "seed")
+        self.commit({"check.sh": "exit 3\n", "gate.sh": "echo broken; exit 4\n"}, "work")
+        self.prd_files([("AC-01", "sh check.sh")], verify="## CI 게이트\n\n- G4: `sh gate.sh`\n")
+        code, rep = self.run_witness()
+        self.assertEqual((code, rep["verdict"]), (1, "REJECT"))
+        by = {c["id"]: c for c in rep["checks"]}
+        self.assertEqual(by["AC-01"]["exit"], 3)
+        self.assertEqual(by["CI:G4"]["exit"], 4)
+        self.assertIn("회귀", by["CI:G4"]["evidence"])
+
+    def test_api_500_fail_records_params(self):
+        self.commit({"seed.txt": "s\n"}, "seed")
+        self.commit({"c.sh": "exit 0\n"}, "work")
+        self.prd_files([("AC-01", "sh c.sh")], verify=f"## API Smoke\n\n- GET http://127.0.0.1:{self.port}/fail?max_results=0\n")
+        code, rep = self.run_witness()
+        sm = rep["api_smoke"][0]
+        self.assertEqual((sm["http_status"], sm["status"], code), (500, "fail", 1))
+        self.assertIn("max_results=0", sm["params"])
+
+    def test_api_429_retries_then_unknown(self):
+        self.commit({"seed.txt": "s\n"}, "seed")
+        self.commit({"c.sh": "exit 0\n"}, "work")
+        self.prd_files([("AC-01", "sh c.sh")], verify=f"## API 스모크\n\n- GET http://127.0.0.1:{self.port}/rate\n")
+        code, rep = self.run_witness()
+        sm = rep["api_smoke"][0]
+        self.assertEqual((sm["status"], code), ("unknown", 2))
+        self.assertGreaterEqual(sm["attempts"], 2)
+
+    def test_guard_runtime_tamper(self):
+        self.commit({"plan.md": "original\n"}, "seed")
+        self.commit({"run.sh": "echo x >> plan.md\n"}, "work")
+        self.prd_files([("AC-01", "sh run.sh")], validation="## 보호 산출물\n\n- `plan.md` — 원본 계획\n")
+        code, rep = self.run_witness()
+        self.assertEqual(rep["guards"][0]["status"], "changed")
+        self.assertEqual(code, 1)
+        self.assertEqual((self.repo / "plan.md").read_text(), "original\n")  # 원본 레포는 그대로
+
+    def test_non_discriminating_and_greenfield(self):
+        self.commit({"t.sh": "exit 0\n"}, "seed")
+        self.commit({"new.sh": "exit 0\n"}, "work")
+        self.prd_files([("AC-01", "sh t.sh"), ("AC-02", "sh new.sh")])
+        _, rep = self.run_witness()
+        self.assertEqual(rep["non_discriminating"], ["AC-01"])
+
+    def test_greenfield_skips_seed(self):
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", "seed")
+        git(self.repo, "tag", "seed")
+        self.commit({"c.sh": "exit 0\n"}, "work")
+        self.prd_files([("AC-01", "sh c.sh")])
+        code, rep = self.run_witness()
+        self.assertEqual(code, 0)
+        self.assertTrue(any("greenfield" in n for n in rep["notes"]))
+
+    def test_timeout_is_unknown(self):
+        self.commit({"seed.txt": "s\n"}, "seed")
+        self.commit({"slow.sh": "sleep 30\n"}, "work")
+        self.prd_files([("AC-01", "sh slow.sh")])
+        code, rep = self.run_witness(timeout=2)
+        self.assertEqual((code, rep["checks"][0]["status"]), (2, "unknown"))
+
+    def test_browser_only_items_left_unknown(self):
+        self.commit({"seed.txt": "s\n"}, "seed")
+        self.commit({"c.sh": "exit 0\n"}, "work")
+        self.prd_files([("AC-01", "sh c.sh"), ("AC-02", "touch should-not-run")],
+                       verify="## 브라우저 필요 항목\n\n- AC-02: 화면 확인\n")
+        code, rep = self.run_witness()
+        by = {c["id"]: c for c in rep["checks"]}
+        self.assertEqual((by["AC-02"]["status"], by["AC-02"]["exit"], code), ("unknown", None, 2))
+
+
+class ConsistencyTest(unittest.TestCase):
+    def make(self):
+        d = Path(tempfile.mkdtemp(prefix="gj-con-"))
+        shutil.copytree(FIXTURE, d, dirs_exist_ok=True)
+        for f in (d / "expected-outputs").iterdir():
+            shutil.copy(f, d)
+        acc = json.loads((d / "acceptance.json").read_text())
+        rows = "".join(f"| {a['criterion']} | `{a['check_command']}` | {a['id']} |\n" for a in acc)
+        (d / "VALIDATION.md").write_text("# VALIDATION\n\n## 완료 기준 매핑\n\n| PRD 완료 기준 | 확인 방법 | acceptance.json id |\n| --- | --- | --- |\n" + rows)
+        self.addCleanup(shutil.rmtree, d, True)
+        return d, acc
+
+    def run_c(self, d):
+        p = subprocess.run([sys.executable, str(CONSIST), str(d), "--json"], capture_output=True, text=True)
+        return p.returncode, json.loads(p.stdout)
+
+    def test_clean(self):
+        d, _ = self.make()
+        before = {f: (d / f).read_bytes() for f in ("acceptance.json", "VALIDATION.md", "01_PRD.md")}
+        code, r = self.run_c(d)
+        self.assertEqual((code, r["ok"]), (0, True), r)
+        self.assertEqual(before, {f: (d / f).read_bytes() for f in before})  # 읽기 전용
+
+    def test_defects(self):
+        cases = {
+            "drop": (lambda acc: acc[:-1], "missing_in_acceptance"),
+            "orphan": (lambda acc: acc + [{**acc[0], "id": "AC-99"}], "orphan_ids"),
+            "dup": (lambda acc: acc + [dict(acc[0])], "duplicate_ids"),
+            "mismatch": (lambda acc: [{**acc[0], "id": "AC-77"}] + acc[1:], "orphan_ids"),
+        }
+        for name, (mut, key) in cases.items():
+            with self.subTest(name):
+                d, acc = self.make()
+                (d / "acceptance.json").write_text(json.dumps(mut(acc), ensure_ascii=False))
+                code, r = self.run_c(d)
+                self.assertEqual(code, 1)
+                self.assertTrue(r[key], r)
+
+    def test_human_ids_exempt(self):
+        d, _ = self.make()
+        v = d / "VALIDATION.md"
+        v.write_text(v.read_text() + "| 눈으로 확인 | 사람 확인 | H1 |\n")
+        prd = d / "01_PRD.md"
+        prd.write_text(prd.read_text().replace("## Open Questions", "- [ ] 눈으로 확인\n\n## Open Questions"))
+        code, r = self.run_c(d)
+        self.assertEqual(code, 0, r)
+
+    def test_explicit_ids(self):
+        d = Path(tempfile.mkdtemp(prefix="gj-con2-"))
+        self.addCleanup(shutil.rmtree, d, True)
+        (d / "01_PRD.md").write_text("# P\n- [ ] AC-01.1 하나\n- [ ] AC-01.2 둘\n")
+        (d / "VALIDATION.md").write_text("## Acceptance Criteria Mapping\n\n| c | m | id |\n|---|---|---|\n| a | x | AC-01.1 |\n| b | y | AC-01.2 |\n")
+        (d / "acceptance.json").write_text(json.dumps([{"id": "AC-01.1"}, {"id": "AC-01.2"}]))
+        self.assertEqual(self.run_c(d)[0], 0)
+        (d / "acceptance.json").write_text(json.dumps([{"id": "AC-01.1"}]))
+        code, r = self.run_c(d)
+        self.assertEqual((code, r["missing_in_acceptance"]), (1, ["AC-01.2"]))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)

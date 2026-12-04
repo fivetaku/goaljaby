@@ -110,7 +110,10 @@ Directorio de PRD
 ├── RECOVERY.md        ← 기본 원칙 / 실패 루프 / 재시도 한계 / scope 잠금
 ├── PLAN.md            ← 목표 / 마일스톤(≤5) / 최종 완료 기준
 ├── PROGRESS.md        ← 빈 초기 템플릿 + Step 8 4-line summary prepended
-└── goal-command.md    ← /goal 본문 (output_lang, ≤4,000 chars)
+├── goal-command.md    ← /goal 본문 (output_lang, ≤4,000 chars)
+├── acceptance.json    ← completion contract (id·check_command·passes·evidence)
+├── VERIFY.md          ← witness brief: a fresh-context witness judges by running checks in a clean clone
+└── verify_witness.py  ← witness script → witness-report.json (ACCEPT/REJECT/UNKNOWN)
 ```
 
 Los cinco se generan en `output_lang` (el idioma de tu petición; los encabezados ko/en se validan de forma determinista). El resumen de revisión del Step 8 se muestra solo en el chat (sin archivo extra).

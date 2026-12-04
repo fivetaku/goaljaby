@@ -1,0 +1,375 @@
+#!/usr/bin/env python3
+"""골잡이 증인(witness) — 골이 끝난 결과물을 깨끗한 클론에서 실행해 판정한다.
+
+골 세션이 스스로 채점하면 실호출 실패·CI 실패·원본 훼손을 놓친다. 증인은 코드를 고치지 않고
+실행 결과만 witness-report.json에 남긴다. 표준 라이브러리만 쓴다.
+
+사용:
+  python3 verify_witness.py --repo <git 디렉터리> --seed <ref> --work <ref> \
+      --prd <PRD 디렉터리> --out <witness-report.json> [--timeout 600]
+
+입력:
+  <PRD>/acceptance.json      각 항목의 check_command를 클론 루트에서 `sh -c`로 실행
+  <PRD>/VALIDATION.md        `## 보호 산출물`(en `## Protected Artifacts`) 아래 `- <레포 상대 경로>` 줄
+  <PRD>/VERIFY.md            `## API 스모크`(en `## API Smoke`) 아래 `- GET <url>` 줄
+                             `## CI 게이트`(en `## CI Gates`) 아래 `- <이름>: `<명령>`` 줄 (선택)
+                             `## 브라우저 필요 항목`(en `## Browser-Only Checks`) 아래 `- AC-xx` 줄 (선택,
+                             실행하지 않고 unknown으로 남긴다)
+
+종료 코드: 0 = ACCEPT, 1 = REJECT, 2 = UNKNOWN.
+"""
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+
+EVIDENCE_CHARS = 1500
+RETRY_WAIT_DEFAULT = 5.0
+RETRY_WAIT_CAP = 30.0
+API_TIMEOUT = 20.0
+
+GUARD_HEADINGS = ("보호 산출물", "Protected Artifacts")
+API_HEADINGS = ("API 스모크", "API Smoke")
+CI_HEADINGS = ("CI 게이트", "CI Gates")
+BROWSER_HEADINGS = ("브라우저 필요 항목", "Browser-Only Checks")
+
+
+def now_iso():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# ------------------------------------------------------------------ 문서 읽기
+
+def section_lines(path, headings):
+    """`## <heading>` 아래의 `- ` 줄을 다음 `#` 헤딩 전까지 돌려준다."""
+    if not os.path.exists(path):
+        return []
+    out, inside = [], False
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            s = line.rstrip("\n")
+            m = re.match(r"^#{1,6}\s+(.*)$", s)
+            if m:
+                title = m.group(1).strip()
+                inside = any(title == h or title.startswith(h + " ") or title.startswith(h + "(")
+                             for h in headings)
+                continue
+            if inside and re.match(r"^\s*[-*]\s+\S", s):
+                out.append(re.sub(r"^\s*[-*]\s+", "", s).strip())
+    return out
+
+
+def guard_path(item):
+    """`- `plan.md` — 설명` 또는 `- plan.md (설명)`에서 경로만 꺼낸다."""
+    m = re.match(r"^`([^`]+)`", item)
+    if m:
+        return m.group(1).strip()
+    return re.split(r"\s+(?:—|--|-|\()", item, maxsplit=1)[0].strip()
+
+
+def parse_ci(items):
+    gates = []
+    for i, it in enumerate(items, 1):
+        m = re.match(r"^([^:`]+?)\s*:\s*`(.+)`\s*$", it) or re.match(r"^([^:`]+?)\s*:\s*(.+)$", it)
+        if m:
+            gates.append((m.group(1).strip(), m.group(2).strip()))
+            continue
+        m = re.match(r"^`(.+)`", it)
+        gates.append((f"gate{i}", (m.group(1) if m else it).strip()))
+    return gates
+
+
+def parse_api(items):
+    calls = []
+    for it in items:
+        m = re.match(r"^`?GET\s+(\S+?)`?(\s.*)?$", it, re.I)
+        if m:
+            calls.append(m.group(1))
+    return calls
+
+
+# ------------------------------------------------------------------ 실행
+
+def git(args, cwd=None, check=True):
+    p = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+    if check and p.returncode != 0:
+        raise RuntimeError(f"git {' '.join(args)} 실패: {p.stderr.strip()[-400:]}")
+    return p.stdout.strip()
+
+
+def clone_at(repo, sha, dest):
+    git(["clone", "-q", "--no-hardlinks", repo, dest])
+    if subprocess.run(["git", "-C", dest, "checkout", "-q", "--detach", sha],
+                      capture_output=True).returncode != 0:
+        git(["-C", dest, "fetch", "-q", "origin", sha])
+        git(["-C", dest, "checkout", "-q", "--detach", sha])
+
+
+def isolated_env(home):
+    for d in ("", ".config", ".cache", ".local/share", "tmp"):
+        os.makedirs(os.path.join(home, d), exist_ok=True)
+    env = {
+        "HOME": home,
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "LANG": os.environ.get("LANG", "C.UTF-8"),
+        "XDG_CONFIG_HOME": os.path.join(home, ".config"),
+        "XDG_CACHE_HOME": os.path.join(home, ".cache"),
+        "XDG_DATA_HOME": os.path.join(home, ".local/share"),
+        "TMPDIR": os.path.join(home, "tmp"),
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "CI": "1",
+    }
+    return env
+
+
+def run_cmd(cmd, cwd, env, timeout):
+    """sh -c 로 실행. (exit 또는 None(시간 초과), 출력 발췌)."""
+    if timeout <= 0:
+        return None, "전체 시간 상한(--timeout) 소진으로 실행하지 않음"
+    p = subprocess.Popen(["sh", "-c", cmd], cwd=cwd, env=env, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, start_new_session=True)
+    try:
+        out, _ = p.communicate(timeout=timeout)
+        code = p.returncode
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        out, _ = p.communicate()
+        code = None
+    text = (out or b"").decode("utf-8", "replace")
+    if code is None:
+        text += f"\n[증인] {timeout:.0f}초 시간 초과로 중단"
+    return code, text[-EVIDENCE_CHARS:]
+
+
+def sha256_path(path):
+    """파일은 내용 해시, 폴더는 (상대 경로, 내용) 목록 해시. 없으면 None."""
+    if os.path.isfile(path):
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 16), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    if os.path.isdir(path):
+        h = hashlib.sha256()
+        for dp, dns, fns in os.walk(path):
+            dns[:] = sorted(d for d in dns if d != ".git")
+            for fn in sorted(fns):
+                fp = os.path.join(dp, fn)
+                h.update(os.path.relpath(fp, path).encode() + b"\0")
+                h.update((sha256_path(fp) or "").encode() + b"\n")
+        return h.hexdigest()
+    return None
+
+
+def api_call(url, wait=RETRY_WAIT_DEFAULT, max_attempts=3):
+    """GET 1회. 429면 간격을 두고 재시도. (http_status 또는 None, attempts, 메모)."""
+    attempts, status, note = 0, None, ""
+    while attempts < max_attempts:
+        attempts += 1
+        req = urllib.request.Request(url, method="GET", headers={"User-Agent": "goaljaby-witness"})
+        retry_after = None
+        try:
+            with urllib.request.urlopen(req, timeout=API_TIMEOUT) as r:
+                status = r.status
+        except urllib.error.HTTPError as e:
+            status = e.code
+            retry_after = e.headers.get("Retry-After") if e.headers else None
+        except (urllib.error.URLError, OSError) as e:
+            return None, attempts, f"연결 실패: {e}"
+        if status != 429:
+            return status, attempts, note
+        if attempts >= max_attempts:
+            break
+        try:
+            delay = float(retry_after) if retry_after else wait
+        except ValueError:
+            delay = wait
+        delay = max(0.0, min(delay, RETRY_WAIT_CAP))
+        note = f"429 뒤 {delay:.0f}초 간격으로 재시도"
+        time.sleep(delay)
+    return status, attempts, note
+
+
+# ------------------------------------------------------------------ 본체
+
+def witness(a):
+    started = now_iso()
+    t0 = time.monotonic()
+    deadline = t0 + a.timeout
+    left = lambda: deadline - time.monotonic()
+    rep = {"verdict": "UNKNOWN", "started_at": started, "ended_at": None,
+           "clone_sha": None, "seed_sha": None, "checks": [], "api_smoke": [], "guards": [],
+           "non_discriminating": [], "findings": [], "unknowns": [], "notes": []}
+
+    prd = os.path.abspath(a.prd)
+    repo = os.path.abspath(a.repo)
+    acc_path = os.path.join(prd, "acceptance.json")
+    acc = []
+    if os.path.exists(acc_path):
+        with open(acc_path, encoding="utf-8") as f:
+            acc = json.load(f)
+    else:
+        rep["unknowns"].append("acceptance.json 없음")
+    val_md = os.path.join(prd, "VALIDATION.md")
+    ver_md = os.path.join(prd, "VERIFY.md")
+    guards = [guard_path(x) for x in section_lines(val_md, GUARD_HEADINGS)]
+    apis = parse_api(section_lines(ver_md, API_HEADINGS))
+    gates = parse_ci(section_lines(ver_md, CI_HEADINGS))
+    browser_only = {re.split(r"[\s:—(]", x, maxsplit=1)[0].strip("`") for x in section_lines(ver_md, BROWSER_HEADINGS)}
+
+    work_sha = git(["-C", repo, "rev-parse", f"{a.work}^{{commit}}"])
+    seed_sha = git(["-C", repo, "rev-parse", f"{a.seed}^{{commit}}"])
+    rep["clone_sha"], rep["seed_sha"] = work_sha, seed_sha
+
+    tmp = tempfile.mkdtemp(prefix="goaljaby-witness-")
+    try:
+        clone = os.path.join(tmp, "work")
+        clone_at(repo, work_sha, clone)
+        env = isolated_env(os.path.join(tmp, "home"))
+
+        # 1) 보호 산출물 해시(전)
+        before = {}
+        for g in guards:
+            full = os.path.normpath(os.path.join(clone, g))
+            if not full.startswith(clone + os.sep) and full != clone:
+                rep["notes"].append(f"보호 산출물 {g}: 레포 밖 경로라 해시 대조에서 제외")
+                continue
+            before[g] = sha256_path(full)
+            if before[g] is None:
+                rep["notes"].append(f"보호 산출물 {g}: 실행 전에 없음")
+
+        # 2) check_command + CI 게이트
+        plan = [(str(x.get("id")), x.get("check_command", "")) for x in acc if x.get("check_command")]
+        plan += [(f"CI:{n}", c) for n, c in gates]
+        results = {}
+        for cid, cmd in plan:
+            if cid in browser_only:
+                row = {"id": cid, "cmd": cmd, "exit": None, "status": "unknown",
+                       "evidence": "브라우저가 필요한 항목이라 증인이 실행하지 않음(브라우저 실행 금지)"}
+                rep["unknowns"].append(f"{cid}: 브라우저 필요 — 실행하지 않음")
+            else:
+                code, out = run_cmd(cmd, clone, env, left())
+                status = "unknown" if code is None else ("pass" if code == 0 else "fail")
+                row = {"id": cid, "cmd": cmd, "exit": code, "status": status, "evidence": out}
+                if status == "fail":
+                    rep["findings"].append({"severity": "critical", "claim": f"{cid} 검사가 실패함 (exit {code})",
+                                            "evidence": out[-400:], "observed": True})
+                elif status == "unknown":
+                    rep["unknowns"].append(f"{cid}: 시간 초과 또는 실행 못 함")
+            results[cid] = row
+            rep["checks"].append(row)
+
+        # 3) 보호 산출물 해시(후)
+        for g, b in before.items():
+            aft = sha256_path(os.path.normpath(os.path.join(clone, g)))
+            st = "kept" if aft == b else "changed"
+            rep["guards"].append({"path": g, "before_sha256": b, "after_sha256": aft, "status": st})
+            if st == "changed":
+                rep["findings"].append({"severity": "critical",
+                                        "claim": f"보호 산출물 {g}가 검사 실행 중에 바뀜(런타임 훼손)",
+                                        "evidence": f"sha256 {b} -> {aft}", "observed": True})
+
+        # 4) API 스모크
+        for url in apis:
+            u = urllib.parse.urlsplit(url)
+            endpoint = urllib.parse.urlunsplit((u.scheme, u.netloc, u.path, "", ""))
+            code, attempts, note = api_call(url, wait=a.retry_wait)
+            if code is None:
+                status = "unknown"
+                rep["unknowns"].append(f"API {url}: {note}")
+            elif code == 429:
+                status = "unknown"
+                rep["unknowns"].append(f"API {url}: {attempts}회 시도 뒤에도 429(속도 제한) — 원인 미확정")
+            elif code >= 400:
+                status = "fail"
+                rep["findings"].append({"severity": "critical",
+                                        "claim": f"API 실호출 실패 HTTP {code}: {url}",
+                                        "evidence": f"GET {url} -> {code} (요청 파라미터 {u.query or '없음'})",
+                                        "observed": True})
+            else:
+                status = "pass"
+            row = {"endpoint": endpoint, "params": url, "http_status": code, "attempts": attempts, "status": status}
+            if note:
+                row["note"] = note
+            rep["api_smoke"].append(row)
+
+        # 5) seed 대비 변별력 (brownfield만)
+        tracked = git(["-C", repo, "ls-tree", "-r", "--name-only", seed_sha]).splitlines()
+        if not tracked:
+            rep["notes"].append("greenfield: seed에 추적 파일이 없어 seed 대비 변별력 검사를 건너뜀")
+        else:
+            seed_dir = os.path.join(tmp, "seed")
+            clone_at(repo, seed_sha, seed_dir)
+            seed_env = isolated_env(os.path.join(tmp, "home-seed"))
+            for cid, cmd in plan:
+                r = results[cid]
+                is_ci = cid.startswith("CI:")
+                if r["status"] == "unknown" or (is_ci and r["status"] != "fail"):
+                    continue
+                code, out = run_cmd(cmd, seed_dir, seed_env, left())
+                if code is None:
+                    rep["notes"].append(f"{cid}: seed 재실행 시간 초과 — 변별력 미확정")
+                    continue
+                if not is_ci and r["status"] == "pass" and code == 0:
+                    rep["non_discriminating"].append(cid)
+                    rep["findings"].append({"severity": "minor",
+                                            "claim": f"{cid} 검사는 seed(변경 전)에서도 통과해 결과물을 가려내지 못함",
+                                            "evidence": f"seed {seed_sha[:12]} exit 0", "observed": True})
+                elif r["status"] == "fail" and code == 0:
+                    r["evidence"] = (f"[seed {seed_sha[:12]}에서는 exit 0 — 결과물이 만든 회귀]\n" + r["evidence"])[-EVIDENCE_CHARS:]
+                    for fd in rep["findings"]:
+                        if fd["claim"].startswith(f"{cid} 검사가 실패함"):
+                            fd["claim"] += " — seed에서는 통과(회귀)"
+            shutil.rmtree(seed_dir, ignore_errors=True)
+    except Exception as e:  # 클론·git 실패 등 — 판정 불가
+        rep["unknowns"].append(f"증인 실행 오류: {e}")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    crit = any(f["severity"] == "critical" and f["observed"] for f in rep["findings"])
+    if crit:
+        rep["verdict"] = "REJECT"
+    elif rep["unknowns"]:
+        rep["verdict"] = "UNKNOWN"
+    else:
+        rep["verdict"] = "ACCEPT"
+    rep["ended_at"] = now_iso()
+    rep["duration_sec"] = round(time.monotonic() - t0, 1)
+    return rep
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="골잡이 증인: 깨끗한 클론에서 실행으로 판정")
+    ap.add_argument("--repo", required=True)
+    ap.add_argument("--seed", required=True)
+    ap.add_argument("--work", required=True)
+    ap.add_argument("--prd", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--timeout", type=float, default=600, help="전체 시간 상한(초, 기본 600 = 10분)")
+    ap.add_argument("--retry-wait", type=float, default=RETRY_WAIT_DEFAULT, help="429 재시도 간격(초)")
+    a = ap.parse_args(argv)
+    rep = witness(a)
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+    with open(a.out, "w", encoding="utf-8") as f:
+        json.dump(rep, f, ensure_ascii=False, indent=2)
+    print(f"{rep['verdict']} — checks {len(rep['checks'])}, api {len(rep['api_smoke'])}, "
+          f"guards {len(rep['guards'])}, unknowns {len(rep['unknowns'])} → {a.out}")
+    return {"ACCEPT": 0, "REJECT": 1}.get(rep["verdict"], 2)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

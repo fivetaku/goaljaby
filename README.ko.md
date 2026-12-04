@@ -110,7 +110,10 @@ PRD 디렉토리
 ├── RECOVERY.md        ← 기본 원칙 / 실패 루프 / 재시도 한계 / scope 잠금
 ├── PLAN.md            ← 목표 / 마일스톤(≤5) / 최종 완료 기준
 ├── PROGRESS.md        ← 빈 초기 템플릿 + Step 8 4줄 요약 prepended
-└── goal-command.md    ← /goal 본문 (한국어, ≤4,000자)
+├── goal-command.md    ← /goal 본문 (한국어, ≤4,000자)
+├── acceptance.json    ← 완료 기준 계약 (id·check_command·passes·evidence)
+├── VERIFY.md          ← 증인 지시서: 골 끝에 새 맥락이 깨끗한 클론에서 실행으로 판정
+└── verify_witness.py  ← 증인 스크립트 → witness-report.json (ACCEPT/REJECT/UNKNOWN)
 ```
 
 5개 모두 한국어 위주. Step 8 검토 요약은 채팅에만 표시하고 별도 파일은 만들지 않는다. 파일명·명령어·shell 명령은 영어 그대로.

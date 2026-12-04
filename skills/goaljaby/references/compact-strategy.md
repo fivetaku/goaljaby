@@ -137,7 +137,7 @@ def verify_compact(text: str) -> list[str]:
     if "[약어]" in text:
         legend = text.split("[약어]")[1].split("\n")[0]
         abbreviations_defined = set(re.findall(r"([A-Z]+)\.md=", legend))
-    standard = {"VALIDATION", "RECOVERY", "PLAN", "PROGRESS", "PRD", "SDD"}
+    standard = {"VALIDATION", "RECOVERY", "PLAN", "PROGRESS", "PRD", "SDD", "VERIFY"}
     for abbr in abbreviations_used:
         if abbr not in standard and abbr not in abbreviations_defined:
             failures.append(f"undefined abbreviation: {abbr}.md")

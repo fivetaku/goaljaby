@@ -1,4 +1,4 @@
-# 5개 파일 + acceptance.json + /goal 명령어 템플릿
+# 5개 파일 + acceptance.json + VERIFY.md + /goal 명령어 템플릿
 
 골잡이 Step 5에서 슬롯 치환에 사용한다. 메서돌로지 `99_부록_템플릿모음.md` B/C/D/E/F의 한국어 적용판.
 
@@ -31,6 +31,7 @@
 | VALIDATION | 완료 계약 (acceptance.json) | Completion Contract (acceptance.json) |
 | VALIDATION | 완료로 보지 않는 조건 | Not Done If |
 | VALIDATION | 시각 검증 (UI 작업) | Visual Verification |
+| VALIDATION | 보호 산출물 | Protected Artifacts |
 | RECOVERY | 기본 원칙 | Core Rule |
 | RECOVERY | 실패 루프 | Failure Loop |
 | RECOVERY | 재시도 한계와 BLOCKED 종료 | Retry Limit and BLOCKED Exit |
@@ -54,6 +55,12 @@
 | PROGRESS | 다음 단계 | Next Step |
 | PROGRESS | 리스크 / 블로커 | Risks / Blockers |
 | PROGRESS | 인수인계 메모 | Handoff Notes |
+| VERIFY | 증인의 역할 | Witness Role |
+| VERIFY | 실행 | Run |
+| VERIFY | API 스모크 | API Smoke |
+| VERIFY | CI 게이트 | CI Gates |
+| VERIFY | 브라우저 필요 항목 | Browser-Only Checks |
+| VERIFY | 판정과 환류 | Verdict and Feedback |
 
 > 본문 단락·체크리스트·표 내용도 `output_lang`으로 번역한다(식별자 제외). F-1~F-6의 `/goal` 본문도 동일하되, PROTECTED_CLAUSES 앵커(정지조건/scope/3회/문서참조/PROGRESS)와 추가 검사 앵커(`BLOCKED`, 출력·종료 코드)는 `compact-strategy.md`의 ko·en OR 정규식에 매칭되게 유지한다. `acceptance.json`은 키 이름(`id`·`criterion`·`check_command`·`passes`·`evidence`)을 번역하지 않는다.
 
@@ -88,6 +95,12 @@
 
 {VISUAL_VERIFICATION_BLOCK_OR_OMIT}
 
+## 보호 산출물
+
+골이 바꾸면 안 되는 파일이다(원본 계획·기록·해시 파일 등). 증인(VERIFY.md)이 검사를 돌리기 전과 후에 sha256을 재서 하나라도 바뀌면 critical로 거절한다. 실행 중에 몰래 고쳐 쓰는 것(런타임 훼손)도 잡는다. 경로는 레포 루트 기준이다.
+
+{PROTECTED_ARTIFACT_ROWS_OR_NONE}
+
 ## 완료 기준 매핑
 
 | PRD 완료 기준 | 확인 방법 (명령 또는 사람 확인) | acceptance.json id |
@@ -116,6 +129,8 @@
 `{REQUIRED_CHECK_ROWS}` 한 행 형식: `` | `{명령}` | exit 0 | (아직 실행 안 함) | - | ``. 기대 결과는 "exit 0", "exit 0, 출력에 `3 passed`" 처럼 대화 속 출력만 보고 판정할 수 있게 쓴다.
 
 **사람 없이 도는 골의 검증 규칙**: Step 3에서 "수동 재현"·"스크린샷 비교"처럼 사람이 해야 하는 방식을 골랐으면, 먼저 명령으로 바꿀 수 있는지 본다(재현 스크립트, 헤드리스 테스트, 스크린샷 저장 명령 등). 바꿀 수 있으면 필수 검증 표에 넣고, 바꿀 수 없으면 `{HUMAN_CHECK_ROWS_OR_NONE}`에 `- [!] H{K}: <무엇을 어떻게 보는지>` 행으로 넣는다. 사람 확인 항목을 필수 검증 표에 넣지 않는다. 항목이 없으면 `없음` 한 줄로 둔다.
+
+`{PROTECTED_ARTIFACT_ROWS_OR_NONE}` 한 행 형식: `` - `<레포 상대 경로>` — <무엇인지 한 마디> ``. 목록은 `{PRD_FILE}`의 "건드리면 안 되는 것"·Non-goals·RESEARCH·원본 계획 파일에서 뽑는다. PRD에 없으면 seed(골 시작 커밋)의 추적 파일 중 기능 범위 밖의 원본 계획·기록·해시 파일을 기본값으로 쓴다. 고를 것이 없으면 `없음` 한 줄로 둔다. 증인 스크립트는 이 섹션의 `- ` 줄만 읽는다.
 
 `{VISUAL_VERIFICATION_BLOCK_OR_OMIT}` 는 UI 작업일 때만 다음 블록을 삽입, 그 외에는 행 자체 제거:
 
@@ -151,6 +166,8 @@
 4. 가장 작은 가역 수정 1회를 한다.
 5. 가장 작은 관련 검증부터 재실행하고, 출력과 종료 코드를 대화에 보인다.
 6. PROGRESS.md를 업데이트한다.
+
+증인 환류: 골 끝의 증인 판정(VERIFY.md)이 REJECT면 지적된 항목과 관련된 PLAN.md 작업을 `[!]`로 되돌리고, 증인이 남긴 `witness-report.json`의 실패 출력을 1번 입력으로 삼아 이 실패 루프를 그대로 돈다. 고친 뒤 증인 재검증을 다시 받는다. 증인 재검증은 최대 3회이고, 3회째에도 REJECT면 아래 BLOCKED 종료로 간다.
 
 요구사항이 모호하면 되돌리기 쉬운 쪽을 골라 PROGRESS.md `결정 기록`에 남기고 계속한다. 되돌리기 어려운 결정(데이터 삭제, 외부 발송, public API 확정 등)만 아래 BLOCKED 종료로 넘긴다.
 
@@ -233,6 +250,7 @@
 - RECOVERY.md
 - PROGRESS.md
 - acceptance.json
+- VERIFY.md (골 끝 증인 판정)
 
 {MILESTONES_BLOCK}
 
@@ -243,6 +261,7 @@
 - 모든 작업 줄이 `[x]`다 (완료를 막지 않는 사람 확인 항목만 `[!]`로 남을 수 있다)
 - VALIDATION.md 필수 검증 표의 모든 명령이 기대 결과대로 끝났고, 그 출력과 종료 코드가 대화에 있다
 - `acceptance.json`의 모든 `passes`가 `true`이고 `evidence`가 채워져 있다
+- VERIFY.md 증인 판정이 ACCEPT다 (판정 줄과 `witness-report.json` 경로가 대화에 있다)
 - scope 위반이 없다
 ````
 
@@ -269,6 +288,7 @@
 - 범위·완료 조건·검증을 실행 가능한 작업 단위로 나눈다. 마일스톤마다 2~6개.
 - 각 행은 `- [ ] M{N}-T{K}: <동사로 끝나는 작업 한 문장>`. `M{N}-T{K}`는 안정 ID — 번역·변경하지 않는다.
 - 마지막 작업은 그 마일스톤의 검증 실행으로 둔다(예: `- [ ] M2-T4: 마일스톤 검증을 돌려 결과를 VALIDATION.md 표에 적고 커밋한다`).
+- 마지막 마일스톤의 맨 끝 작업은 증인 판정이다: `- [ ] M{N}-T{K}: 새 맥락의 증인에게 VERIFY.md대로 판정을 받아 결과를 PROGRESS.md에 적는다`.
 - 실행 중에는 **마커만** 바꾼다: 시작 `[>]`, 완료 `[x]`, 사람 판단·외부 입력 대기 `[!]`. 작업 문장·범위·완료 조건·검증 문장은 수정하지 않는다.
 - `[>]`는 한 번에 하나만 둔다. 다음 작업을 `[>]`로 바꾸기 전에 지금 작업을 `[x]` 또는 `[!]`로 정리한다.
 - `[x]`는 그 작업의 검증 출력과 종료 코드를 대화에 보인 뒤에만 쓴다.
@@ -386,7 +406,7 @@ PLAN.md의 마일스톤 1부터 시작
 공통 꼬리(모든 F에 그대로 붙는 부분, `{TYPE_CONSTRAINT}`만 유형별로 바뀜):
 
 ```text
-각 검증 명령의 실제 출력과 종료 코드(exit code)를 대화에 그대로 보이고, acceptance.json은 그 검증을 돌린 뒤에만 `passes`를 바꾼다. 먼저 {PRD_FILE}, PLAN.md, VALIDATION.md, RECOVERY.md, PROGRESS.md를 읽고 PROGRESS.md의 재개 순서를 따른다. 작업을 시작하면 PLAN.md의 해당 줄을 `[>]`, 끝나면 `[x]`, 사람 판단이 필요하면 `[!]`로 바꾸고, 작업마다 PROGRESS.md를 업데이트한다. {PRD_FILE}와 PLAN.md 밖으로 scope 확장은 금지하고 {TYPE_CONSTRAINT}, 테스트를 지우거나 건너뛰지 않는다. 같은 검증이 3회 실패하거나 구조적으로 막히면 PROGRESS.md에 `BLOCKED:` 사유·시도 3개·다음 안전한 선택지를 적고 멈춘다 — 이것도 정당한 종료다.
+각 검증 명령의 실제 출력과 종료 코드(exit code)를 대화에 그대로 보이고, acceptance.json은 그 검증을 돌린 뒤에만 `passes`를 바꾼다. 마지막에 VERIFY.md 증인 판정 ACCEPT를 대화에 보이고, REJECT면 RECOVERY.md대로 고쳐 다시 받는다. 먼저 {PRD_FILE}, PLAN.md, VALIDATION.md, RECOVERY.md, PROGRESS.md를 읽고 PROGRESS.md의 재개 순서를 따른다. 작업을 시작하면 PLAN.md의 해당 줄을 `[>]`, 끝나면 `[x]`, 사람 판단이 필요하면 `[!]`로 바꾸고, 작업마다 PROGRESS.md를 업데이트한다. {PRD_FILE}와 PLAN.md 밖으로 scope 확장은 금지하고 {TYPE_CONSTRAINT}, 테스트를 지우거나 건너뛰지 않는다. 같은 검증이 3회 실패하거나 구조적으로 막히면 PROGRESS.md에 `BLOCKED:` 사유·시도 3개·다음 안전한 선택지를 적고 멈춘다 — 이것도 정당한 종료다.
 ```
 
 아래 각 유형은 **끝난 상태 문장**과 `{TYPE_CONSTRAINT}`만 정한다. 실제 본문 = `/goal ` + 끝난 상태 문장 + 공통 꼬리.
@@ -453,12 +473,75 @@ Step 5에서 5개 문서와 함께 생성한다. PRD 완료 기준 중 **명령�
 
 ---
 
+## H. VERIFY.md (증인 지시서)
+
+골이 끝났다고 주장한 뒤, **골을 만든 세션이 아닌 새 맥락의 증인**이 깨끗한 클론에서 실제로 돌려 보고 판정한다. 골 세션이 스스로 채점하면 실호출 실패·CI 실패·원본 훼손을 놓치기 때문이다(2026-12 증인 실험: 읽기만 하는 리뷰어는 치명 결함 0/3). Step 5에서 다른 문서와 함께 만들고, 같은 폴더에 `verify_witness.py`(플러그인 `skills/goaljaby/scripts/verify_witness.py` 사본)를 둔다.
+
+````md
+# VERIFY — {PROJECT_NAME}
+
+## 증인의 역할
+
+너는 이 골을 만든 세션이 아니라 새 맥락의 증인이다. 결과물을 **실행해서** 판정한다. 읽고 그럴듯하다는 이유로 통과시키지 않는다.
+
+- 증인은 코드를 고치지 않는다. 파일 수정·`git commit`·`git push`를 하지 않는다. 판정과 근거만 남긴다.
+- 브라우저(헤드리스 포함: Chrome·Chromium·Playwright·puppeteer·selenium)를 실행하지 않는다. 브라우저가 있어야 확인되는 항목은 실행하지 않고 `unknown`으로 남긴다.
+- 전체 상한은 10분(600초)이다. 시간이 모자라면 남은 항목을 `unknown`으로 남기고 끝낸다.
+- 추론만으로 critical을 확정하지 않는다. 직접 실행해 관찰한 것(`observed: true`)만 critical이다.
+
+## 실행
+
+깨끗한 클론에서 아래 한 줄을 돌린다. 스크립트가 임시 폴더에 `git clone` → seed·work 체크아웃 → 격리 HOME → 보호 산출물 해시(전) → acceptance.json `check_command`·CI 게이트 실행 → 해시(후) → API 스모크 → seed 대비 변별력 검사를 한 번에 하고 `witness-report.json`을 쓴다.
+
+```bash
+python3 {OUTPUT_DIR}/verify_witness.py --repo {REPO_ROOT} --seed {SEED_REF} --work HEAD --prd {OUTPUT_DIR} --out {OUTPUT_DIR}/witness-report.json --timeout 600
+```
+
+- `{SEED_REF}`는 골 시작 커밋이다(PROGRESS.md `골 시작 기록`의 시작 커밋).
+- 종료 코드 0 = ACCEPT, 1 = REJECT, 2 = UNKNOWN. 출력 한 줄과 종료 코드를 그대로 보인다.
+- 스크립트를 돌린 뒤 `witness-report.json`의 `findings`·`unknowns`를 읽고, 필요하면 같은 클론 안에서 읽기 전용으로 원인을 더 확인해 `findings`의 근거를 보탠다(예: 500의 원인이 된 요청 파라미터).
+
+## API 스모크
+
+결과물이 외부 API를 부르면 대표 요청을 한 줄씩 적는다. 줄 규칙: `- GET <전체 URL>` (쿼리 파라미터 포함, 시크릿은 넣지 않는다). 증인은 1회 실호출해 HTTP 상태와 요청 URL 전체를 남긴다. 429는 간격을 두고 다시 불러 그래도 429면 `unknown`(원인 미확정), 그 밖의 4xx·5xx는 `fail`이다.
+
+{API_SMOKE_ROWS_OR_NONE}
+
+## CI 게이트
+
+레포에 CI가 돌리는 검사(lint·타입·문서 게이트 등)가 있으면 한 줄씩 적는다. 줄 규칙: ``- <이름>: `<명령>` ``. seed에서는 통과하는데 결과물에서 실패하면 회귀로 보고한다.
+
+{CI_GATE_ROWS_OR_NONE}
+
+## 브라우저 필요 항목
+
+브라우저 없이는 확인할 수 없는 acceptance id를 적는다(`- AC-xx: 이유`). 증인은 이 항목을 실행하지 않고 `unknown`으로 남긴다.
+
+{BROWSER_ONLY_ROWS_OR_NONE}
+
+## 판정과 환류
+
+- 판정: 검사 실패·보호 산출물 변경·API 실패 중 하나라도 있으면 REJECT / 그 밖에 `unknown`이 남으면 UNKNOWN / 모두 통과면 ACCEPT.
+- seed(변경 전)에서도 통과하는 검사는 `non_discriminating`으로 표시된다 — 결과물을 가려내지 못하는 검사라는 뜻이며, 그것만으로 거절하지는 않는다. seed에 추적 파일이 없는 새 레포(greenfield)는 이 검사를 건너뛰고 그 사실을 `notes`에 적는다.
+- 증인은 판정 줄(`ACCEPT`/`REJECT`/`UNKNOWN`)과 `witness-report.json` 경로, critical 지적 목록만 골 세션에 돌려준다.
+- 증인 판정이 REJECT면 골 세션이 지적된 PLAN.md 작업을 `[!]`로 되돌리고 RECOVERY.md 실패 루프로 고친 뒤 증인 재검증을 다시 받는다. 증인 재검증은 최대 3회이고, 3회째도 REJECT면 PROGRESS.md에 `BLOCKED:`를 적고 멈춘다.
+- UNKNOWN이면 남은 `unknowns`를 PROGRESS.md `리스크 / 블로커`에 옮겨 적는다. 원인이 환경(속도 제한·브라우저 필요)이면 사람이 확인할 항목으로 넘긴다.
+````
+
+슬롯 규칙:
+- `{API_SMOKE_ROWS_OR_NONE}`: PRD·코드에서 결과물이 부르는 외부 API를 찾아 대표 GET 1~3개. 없으면 `없음`. 인증 헤더가 필요한 API는 넣지 않고 `없음 (인증 필요 — 사람 확인 항목으로)`로 둔다.
+- `{CI_GATE_ROWS_OR_NONE}`: `.github/workflows/`·`Makefile`·`package.json` scripts에서 CI가 돌리는 검사 명령. 브라우저를 띄우는 명령은 넣지 않는다. 없으면 `없음`.
+- `{BROWSER_ONLY_ROWS_OR_NONE}`: acceptance.json 항목 중 브라우저 실행이 필요한 id. 없으면 `없음`.
+- `{REPO_ROOT}`·`{OUTPUT_DIR}`는 절대 경로로 채운다. 헤딩은 §헤딩 맵의 VERIFY 행으로 `output_lang`에 맞춘다 — 증인 스크립트는 ko·en 헤딩(`## API 스모크`/`## API Smoke`, `## CI 게이트`/`## CI Gates`, `## 브라우저 필요 항목`/`## Browser-Only Checks`)을 읽는다.
+
+---
+
 ## 슬롯 채움 순서 (Step 5 알고리즘)
 
 1. Step 1 결과에서 `{PROJECT_NAME}`, `{PRD_FILE}`, `{GOAL_ONE_LINER}`, `{ACCEPTANCE_MAPPING_ROWS}`, `{OPEN_QUESTIONS_FROM_PRD_OR_NONE}` 추출
 2. Step 2/3/4 인터뷰 결과에서 `{TASK_TYPE}`, 검증 명령 multiSelect, 마일스톤 확정 결과 추출
 3. `task-type-templates.md`에서 `{TASK_TYPE}` 행을 읽어 `{REQUIRED_CHECK_ROWS}`, `{HUMAN_CHECK_ROWS_OR_NONE}`, `{TASK_TYPE_NOT_DONE_IF_ADDITIONS}`, `{TASK_TYPE_SCOPE_ADDITIONS}`, 사용할 /goal 템플릿(F-1~F-6) 결정. 사람이 해야 하는 검증은 위 "사람 없이 도는 골의 검증 규칙"대로 명령으로 바꾸거나 사람 확인 항목으로 옮긴다
-4. 5개 파일 본문 + `acceptance.json` 생성. 마지막에 빈 `{...}` 슬롯 잔존 여부 확인 — 있으면 해당 줄 제거 또는 합리적 기본값으로 치환
+4. 5개 파일 본문 + `acceptance.json` + `VERIFY.md`(§H) 생성, `verify_witness.py`를 같은 폴더로 복사. 마지막에 빈 `{...}` 슬롯 잔존 여부 확인 — 있으면 해당 줄 제거 또는 합리적 기본값으로 치환
 5. goal-command.md는 F의 뼈대대로 한 문단으로 만들고 Step 6 길이 확인으로 전달(600자 이하면 그대로)
 6. 새 PLAN의 각 마일스톤에 `{MILESTONE_PURPOSE}` 한 줄과 `{MILESTONE_TASK_ROWS}`(`- [ ] M{N}-T{K}: ...` 2~6행)를 생성한다 — 이어가기 분기에서는 생략
-7. 작업 ID 중복·빈 작업 행이 없는지, `acceptance.json` id가 매핑 표와 1:1인지 확인한다
+7. 작업 ID 중복·빈 작업 행이 없는지, `acceptance.json` id가 매핑 표와 1:1인지 확인한다(`check_consistency.py`, Step 7)

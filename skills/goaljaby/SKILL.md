@@ -43,17 +43,21 @@ PRD가 없으면 `/show-me-the-prd`로 위임한다 (Step 0).
 
 ## 출력
 
-### 항상 생성되는 5개 문서 + 완료 계약 파일 (문서는 모두 `output_lang` 본문)
+### 항상 생성되는 5개 문서 + 완료 계약 파일 + 증인 지시서 (문서는 모두 `output_lang` 본문)
 
 ```
 [output_dir]/
-├── VALIDATION.md      — 필수 검증 표(명령·기대 결과·마지막 실행 결과·실행 시각) / 마일스톤별 검증 / 사람 확인 항목 / 완료 기준 매핑 / 완료 계약 / 완료로 보지 않는 조건
+├── VALIDATION.md      — 필수 검증 표(명령·기대 결과·마지막 실행 결과·실행 시각) / 마일스톤별 검증 / 사람 확인 항목 / 보호 산출물 / 완료 기준 매핑 / 완료 계약 / 완료로 보지 않는 조건
 ├── RECOVERY.md        — 기본 원칙 / 실패 루프 / 재시도 한계와 BLOCKED 종료 / git 체크포인트 / 컴팩션 뒤 재개 / scope 잠금 / 방향 재확인 / 되돌리기 규칙
 ├── PLAN.md            — 목표 / 참조 문서 / 마일스톤(≤5, 마일스톤별 목적 한 줄 + 작업 체크리스트) / 최종 완료 기준
 ├── PROGRESS.md        — 재개 순서(고정) + 빈 실행 로그(체크포인트 커밋·결정 기록 포함), Step 8에서 재개 순서 아래 4줄 요약 삽입
 ├── goal-command.md    — `/goal` 실행 본문 (`output_lang`, 한 문단, 목표 600자·상한 4,000자)
-└── acceptance.json    — 완료 기준 계약 [{id, criterion, check_command, passes:false, evidence:""}]
+├── acceptance.json    — 완료 기준 계약 [{id, criterion, check_command, passes:false, evidence:""}]
+├── VERIFY.md          — 증인 지시서: 골 끝에 새 맥락의 증인이 깨끗한 클론에서 실행으로 판정하는 절차(API 스모크·CI 게이트·브라우저 필요 항목)
+└── verify_witness.py  — 증인 스크립트 사본(`scripts/verify_witness.py`). 결과는 witness-report.json
 ```
+
+**증인 단계 (VERIFY.md)**: 골 세션이 스스로 채점하면 실호출 실패·CI 실패·원본 훼손을 놓친다. 그래서 골이 끝났다고 주장하면, 골을 만든 세션이 아닌 새 맥락의 증인이 `verify_witness.py`로 깨끗한 클론 + 격리 HOME에서 acceptance.json `check_command`와 CI 게이트를 돌리고, 보호 산출물 sha256을 실행 전후로 대조하고, 외부 API를 1회 실호출해 ACCEPT / REJECT / UNKNOWN을 낸다. 증인은 코드를 고치지 않고 브라우저(헤드리스 포함)를 실행하지 않으며 총 10분 상한을 둔다. REJECT면 골 세션이 해당 PLAN.md 작업을 `[!]`로 되돌려 RECOVERY.md 실패 루프로 고치고, 증인 재검증은 최대 3회 뒤 `BLOCKED`로 끝난다.
 
 검토 요약은 **별도 파일로 만들지 않는다**. Step 8에서 대화창에 직접 표시하고, 핸드오프 용도로 PROGRESS.md 상단에만 4줄 요약을 prepend한다.
 
@@ -130,6 +134,8 @@ PRD acceptance criteria를 그룹화하여 마일스톤 초안 생성. ≤5개 �
 
 **완료 계약 (v0.9.0)**: 같은 폴더에 `acceptance.json`을 만든다. 명령으로 확인할 수 있는 PRD 완료 기준마다 `{id, criterion, check_command, passes: false, evidence: ""}` 한 항목. id는 VALIDATION.md 완료 기준 매핑 표와 1:1. 명령으로 확인할 수 없는 기준은 넣지 않고 `사람 확인 항목`으로 보낸다. 상태 정본은 둘로 나뉜다 — 작업 상태는 PLAN.md 마커, 완료 기준 통과 여부는 `acceptance.json`.
 
+**증인 지시서 (VERIFY.md)**: `templates.md` §H로 VERIFY.md를 만들고 `${CLAUDE_PLUGIN_ROOT}/skills/goaljaby/scripts/verify_witness.py`를 같은 폴더로 복사한다. `## API 스모크`에는 결과물이 부르는 외부 API의 대표 요청을 `- GET <전체 URL>` 줄로, `## CI 게이트`에는 레포 CI 검사 명령을, `## 브라우저 필요 항목`에는 브라우저 없이 확인 못 하는 acceptance id를 적는다. VALIDATION.md `## 보호 산출물`에는 골이 바꾸면 안 되는 원본 계획·기록·해시 파일을 레포 상대 경로 줄로 적는다(PRD의 "건드리면 안 되는 것"·RESEARCH·원본 계획에서 뽑고, 없으면 seed 추적 파일 중 기능 범위 밖 경로). PLAN.md 마지막 작업은 증인 판정 받기다.
+
 **골 조건 (v0.9.0)**: goal-command.md는 `templates.md` §F 뼈대로 한 문단을 만든다 — 끝난 상태(유형별) + "각 검증 명령의 실제 출력과 종료 코드(exit code)를 대화에 그대로 보인다" + 첫 행동(`{PRD_FILE}`·PLAN·VALIDATION·RECOVERY·PROGRESS 읽기) + 작업 마커 규칙 + 제약(scope 확장 금지·테스트 삭제 금지) + `BLOCKED:` 출구. 절차는 조건에 넣지 않고 PLAN·RECOVERY에 둔다.
 
 **작업 체크리스트 (v0.7.0)**: 새로 만드는 PLAN.md의 각 마일스톤에 `- [ ] M{N}-T{K}: 작업` 행을 2~6개 만든다(규칙은 `templates.md` `{MILESTONE_TASK_ROWS}`). `[ ]` 대기 · `[>]` 진행 · `[x]` 완료 · `[!]` 사람 판단·외부 입력 대기. 범위·완료 조건·검증 문장은 그대로 두고 생성 시에만 작업을 나눈다. **이어가기 분기나 사람이 쓴 기존 PLAN은 다시 쓰지 않는다.**
@@ -179,19 +185,21 @@ LLM 인지에만 의존하지 않는다. Bash 도구로 결정론적 검증한�
 2. **PROTECTED_CLAUSES 5종 한·영 OR 정규식 매칭**: `compact-strategy.md` §보호 영역의 5개 정규식을 `grep -P` 또는 Python으로 매칭. 5개 모두 hit 필수.
 2-1. **판정 가능한 조건 모양 (v0.9.0)**: `compact-strategy.md`의 `verify_condition_shape` — S1 `BLOCKED` 출구 + 멈춤 문구, S2 출력·종료 코드(exit code) 증거 문구, S3 빈 줄 없는 한 문단. `failures`가 비어야 한다.
 3. **`/goal ` 시작 검증**: `grep -cE '^/goal ' goal-command.md` 결과가 1 이상.
-4. **약어 치환 후 미정의 약어 없음**: 본문에서 `\b[A-Z]+\.md\b` 패턴 추출 후 표준 약어(VALIDATION/RECOVERY/PLAN/PROGRESS/PRD/SDD)와 본문 상단 `[약어]` 범례 정의 외에 등장하는지 확인.
+4. **약어 치환 후 미정의 약어 없음**: 본문에서 `\b[A-Z]+\.md\b` 패턴 추출 후 표준 약어(VALIDATION/RECOVERY/PLAN/PROGRESS/PRD/SDD/VERIFY)와 본문 상단 `[약어]` 범례 정의 외에 등장하는지 확인.
 4-1. **작업 상태 규칙 (v0.7.0)**: 새 PLAN.md는 마일스톤마다 `^- (목적|Purpose):` 줄(v0.7.2)과 `^- \[ \] M\d+[a-z]?-T\d+:` 행이 1개 이상이고 작업 ID 중복이 없어야 한다. goal-command.md는 `compact-strategy.md`의 `verify_task_rule`(PLAN.md 언급 + `[>]`·`[x]`·`[!]` 마커)을 통과해야 한다. 체크리스트가 없는 기존 PLAN(이어가기 분기)은 이 검사를 건너뛴다.
 4-2. **쉬운 말 점검 (v0.7.1)**: 새 PLAN.md의 작업 행과 마일스톤 이름을 한 줄씩 다시 읽고, PRD에서 처음 만든 약칭·코드명이나 비유·은어가 풀이 없이 남은 줄, 조건·동작이 셋 이상 이어진 줄, 무엇을 남기는지 빠진 "기록한다"류 줄을 찾아 고쳐 쓴다. 작업 ID·순서·개수는 바꾸지 않는다. 이 점검은 고쳐 쓰기만 하며 폐기 사유가 아니다.
 5. **acceptance 매핑 누락 없음**: VALIDATION.md의 `## 완료 기준 매핑` 테이블 행 수가 PRD acceptance criterion 수 이상인지 확인. 매핑 표에 상태 열이 없어야 한다.
 5-1. **완료 계약 JSON (v0.9.0)**: `python3 -c "import json;json.load(open('acceptance.json'))"` 종료 코드 0. 이어서 최상위가 배열이고 모든 항목이 정확히 `id`·`criterion`·`check_command`·`passes`·`evidence` 키를 가지며 `passes`는 `false`, `evidence`는 `""`, id 중복 없음인지 확인: `python3 -c "import json;a=json.load(open('acceptance.json'));K={'id','criterion','check_command','passes','evidence'};assert isinstance(a,list) and a and all(set(x)==K and x['passes'] is False and x['evidence']=='' for x in a) and len({x['id'] for x in a})==len(a)"`.
 5-2. **사람 확인 분리**: VALIDATION.md 필수 검증 표에 "수동"·"manual"·"눈으로" 같은 사람 확인이 행으로 들어 있지 않아야 한다. 있으면 명령으로 바꾸거나 `사람 확인 항목`으로 옮긴다.
+5-3. **교차 일관성 점검**: `python3 "${CLAUDE_PLUGIN_ROOT}/skills/goaljaby/scripts/check_consistency.py" <output_dir>` 종료 코드 0. `{PRD_FILE}` 완료 기준 ↔ VALIDATION.md 완료 기준 매핑 ↔ acceptance.json id가 1:1인지, 누락·고아·중복 id가 없는지 읽기 전용으로 대조한다(사람 확인 `H` id는 acceptance.json에 없어도 된다). 불일치면 종료 코드 1과 함께 어느 id가 어디서 빠졌는지 나온다 — 해당 문서를 고쳐 다시 돌린다.
+5-4. **증인 지시서 VERIFY.md**: `test -f VERIFY.md && test -f verify_witness.py` 종료 코드 0, `python3 verify_witness.py --help` 종료 코드 0. VERIFY.md에 `## API 스모크`(en `## API Smoke`) 섹션이 있고 그 아래 줄이 `- GET <url>` 또는 `없음`이며, 브라우저(헤드리스 포함) 실행 금지·10분 상한·증인 REJECT → PLAN `[!]` 환류·재검증 3회 문구가 남아 있어야 한다. VALIDATION.md에 `## 보호 산출물`(en `## Protected Artifacts`) 섹션이 있어야 한다.
 6. **헤딩 언어 일관성 검사 (`output_lang` 기준)**: 생성 문서 헤딩이 모두 감지 언어여야 한다 — 교차 언어 헤딩 0건.
-   - `output_lang = ko` → 영어 헤딩 잔존 검사: `grep -nE "^## (Required Checks|Targeted Checks|Human Checks|Manual Verification|Acceptance Criteria Mapping|Completion Contract|Not Done If|Core Rule|Failure Loop|Retry Limit|Git Checkpoints|Resuming After Compaction|Scope Control|Reorientation Rule|Revert Rule|Goal|Source Documents|Final Completion Criteria|Resume Order|Current Goal|Current Milestone|Checkpoint Commits|Completed|Last Validation|Failed Attempts|Decision Log|Current Best State|Next Step|Risks|Handoff Notes|Visual Verification|Milestone)\b"` → 0건.
-   - `output_lang = en` → 한국어 헤딩 잔존 검사: `grep -nE "^## (필수 검증|마일스톤별 검증|사람 확인 항목|수동 확인 절차|완료 기준 매핑|완료 계약|완료로 보지 않는 조건|시각 검증|기본 원칙|실패 루프|재시도 한계|git 체크포인트|컴팩션 뒤 재개|scope 잠금|방향 재확인 규칙|되돌리기 규칙|목표|참조 문서|최종 완료 기준|재개 순서|현재 골|현재 마일스톤|체크포인트 커밋|마지막 검증 결과|실패 시도|결정 기록|현재 가장 안정적인 상태|다음 단계|리스크|인수인계 메모|마일스톤|완료)"` → 0건.
-   - 그 외 언어 → 교차 grep 생략, 필수 섹션 키 존재 검사로 폴백 (VALIDATION 6 + RECOVERY 8 + PLAN 3 + PROGRESS 11 헤딩 개수 충족).
+   - `output_lang = ko` → 영어 헤딩 잔존 검사: `grep -nE "^## (Required Checks|Targeted Checks|Human Checks|Manual Verification|Protected Artifacts|Witness Role|API Smoke|CI Gates|Browser-Only Checks|Verdict and Feedback|Acceptance Criteria Mapping|Completion Contract|Not Done If|Core Rule|Failure Loop|Retry Limit|Git Checkpoints|Resuming After Compaction|Scope Control|Reorientation Rule|Revert Rule|Goal|Source Documents|Final Completion Criteria|Resume Order|Current Goal|Current Milestone|Checkpoint Commits|Completed|Last Validation|Failed Attempts|Decision Log|Current Best State|Next Step|Risks|Handoff Notes|Visual Verification|Milestone)\b"` → 0건.
+   - `output_lang = en` → 한국어 헤딩 잔존 검사: `grep -nE "^## (필수 검증|마일스톤별 검증|사람 확인 항목|수동 확인 절차|보호 산출물|증인의 역할|실행|API 스모크|CI 게이트|브라우저 필요 항목|판정과 환류|완료 기준 매핑|완료 계약|완료로 보지 않는 조건|시각 검증|기본 원칙|실패 루프|재시도 한계|git 체크포인트|컴팩션 뒤 재개|scope 잠금|방향 재확인 규칙|되돌리기 규칙|목표|참조 문서|최종 완료 기준|재개 순서|현재 골|현재 마일스톤|체크포인트 커밋|마지막 검증 결과|실패 시도|결정 기록|현재 가장 안정적인 상태|다음 단계|리스크|인수인계 메모|마일스톤|완료)"` → 0건.
+   - 그 외 언어 → 교차 grep 생략, 필수 섹션 키 존재 검사로 폴백 (VALIDATION 7 + RECOVERY 8 + PLAN 3 + PROGRESS 11 + VERIFY 6 헤딩 개수 충족).
    위반 1건 이상이면 템플릿 언어 렌더링 실패 → 폐기.
 
-하나라도 실패 → `compact-strategy.md` §구조적 오버플로우 보고로 분기. **5종 문서와 acceptance.json을 저장하지 않는다.**
+하나라도 실패 → `compact-strategy.md` §구조적 오버플로우 보고로 분기. **5종 문서와 acceptance.json·VERIFY.md를 저장하지 않는다.**
 
 ### Step 8: 사용자 언어 검토 요약 표시 + PROGRESS.md prepend
 **타입**: prompt + Bash
@@ -228,7 +236,9 @@ LLM 인지에만 의존하지 않는다. Bash 도구로 결정론적 검증한�
 - acceptance.json: 기준 {AC_COUNT}개, JSON 유효
 - 사람 확인 항목: {HUMAN_CHECK_COUNT}개 (완료를 막는 항목 {BLOCKING_HUMAN_COUNT}개)
 - 교차 언어 헤딩 잔존: 0건
-- 생성된 파일: VALIDATION.md, RECOVERY.md, PLAN.md, PROGRESS.md, goal-command.md, acceptance.json
+- 교차 일관성(check_consistency.py): 통과
+- 증인 지시서: VERIFY.md (API 스모크 {API_SMOKE_COUNT}개, 보호 산출물 {GUARD_COUNT}개)
+- 생성된 파일: VALIDATION.md, RECOVERY.md, PLAN.md, PROGRESS.md, goal-command.md, acceptance.json, VERIFY.md, verify_witness.py
 ```
 
 **PROGRESS.md 요약 삽입 (4줄)**:
@@ -289,7 +299,7 @@ LLM 인지에만 의존하지 않는다. Bash 도구로 결정론적 검증한�
 ```
 검토하신 골을 지금 시작합니다. 완료 조건 도달 시 PROGRESS.md에 자동 기록되니 그쪽에서 진척을 확인하세요.
 
-생성 파일: VALIDATION.md / RECOVERY.md / PLAN.md / PROGRESS.md / goal-command.md / acceptance.json
+생성 파일: VALIDATION.md / RECOVERY.md / PLAN.md / PROGRESS.md / goal-command.md / acceptance.json / VERIFY.md
 
 /goal PLAN.md의 모든 작업이 `[x]`이고 VALIDATION.md 필수 검증이 모두 통과하면 완료다. 각 검증 명령의 실제 출력과 종료 코드(exit code)를 대화에 그대로 보이고 ... (이하 output_lang 한 문단, BLOCKED 출구로 끝남)
 ```
@@ -307,7 +317,9 @@ LLM 인지에만 의존하지 않는다. Bash 도구로 결정론적 검증한�
 
 ## References
 
-- **`references/templates.md`** — 5개 문서 템플릿(+§헤딩 맵 ko/en) + F-1~F-6 골 조건 뼈대 + §G acceptance.json, `output_lang`으로 렌더링
+- **`references/templates.md`** — 5개 문서 템플릿(+§헤딩 맵 ko/en) + F-1~F-6 골 조건 뼈대 + §G acceptance.json + §H VERIFY.md(증인 지시서), `output_lang`으로 렌더링
+- **`scripts/verify_witness.py`** — 증인 스크립트: 깨끗한 클론·격리 HOME에서 check_command·CI 게이트 실행, 보호 산출물 해시 전후 대조, API 스모크, seed 대비 변별력 → witness-report.json (0 ACCEPT / 1 REJECT / 2 UNKNOWN)
+- **`scripts/check_consistency.py`** — PRD 완료 기준 ↔ VALIDATION 매핑 ↔ acceptance.json id 교차 점검(읽기 전용, 불일치 시 종료 코드 1)
 - **`references/task-type-classifier.md`** — 한/영 키워드 기반 작업 유형 추정 규칙
 - **`references/task-type-templates.md`** — 작업 유형 6종 × 5개 파일 강조 항목 (`output_lang` additions)
 - **`references/compact-strategy.md`** — 목표 600자·비상용 4,000자 컴팩트 5단계 + 한·영 OR PROTECTED_CLAUSES 정규식 + 조건 모양 검사(S1~S3)
@@ -315,12 +327,14 @@ LLM 인지에만 의존하지 않는다. Bash 도구로 결정론적 검증한�
 
 ## 동작 메커니즘
 
-이 스킬은 별도 Python 스크립트 없이 인라인으로 동작한다.
+문서 생성은 인라인으로 하고, 결정론적 점검 두 가지만 스크립트로 한다(`scripts/check_consistency.py` — Step 7, `scripts/verify_witness.py` — 골 끝 증인).
 
 - **PRD 파싱 (Step 0~1)**: Bash + Grep으로 `.md` 파일 목록·acceptance 패턴·작업 유형 키워드 추출
 - **길이 확인·컴팩트 (Step 6)**: 600자를 넘을 때만 Claude가 `compact-strategy.md`의 단계를 순서대로 적용 (텍스트 변환)
 - **검증 (Step 7)**: Bash `grep -P` + `python3`로 PROTECTED_CLAUSES·조건 모양 정규식·문자수·acceptance.json 유효성·교차 언어 헤딩 잔존을 결정론적으로 매칭
 - **검토 요약 (Step 8)**: 대화창에 `output_lang` 요약 출력 + PROGRESS.md 재개 순서 아래에 4줄 요약 삽입
+- **교차 점검 (Step 7 5-3)**: `check_consistency.py`가 PRD·VALIDATION·acceptance.json id를 대조
+- **증인 (골 끝)**: 새 맥락의 증인이 VERIFY.md대로 `verify_witness.py`를 돌려 witness-report.json과 판정을 남긴다
 - **골 시작 (Step 10)**: 응답 마지막 줄로 `/goal {본문}` 텍스트 출력 → `hooks/register.ts`의 `turn.complete` 훅이 그 줄을 `/goal` 명령으로 실행(0.8.0+). 관리 명령(`/goal clear`)·서브에이전트 턴·중단된 턴은 제외
 
 ## 핵심 원칙

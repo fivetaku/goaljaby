@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **독립 증인 단계 (VERIFY.md)**: 골 세션이 스스로 채점하면 실호출 실패·CI 실패·원본 훼손을 놓친다(2026-12 증인 실험: 읽기 리뷰어 치명 0/3). 이제 Step 5가 `VERIFY.md`(증인 지시서)와 `verify_witness.py`를 함께 만든다. 증인은 새 맥락에서 깨끗한 `git clone` + 격리 HOME으로 acceptance.json `check_command`와 CI 게이트를 돌리고, VALIDATION.md `## 보호 산출물`의 sha256을 실행 전후로 대조하고(런타임 훼손 포함), `## API 스모크`의 GET을 1회 실호출한다(429는 간격 재시도 뒤에도 429면 unknown, 그 밖의 4xx·5xx는 fail). seed에서도 통과하는 검사는 `non_discriminating`으로 표시한다. 결과는 `witness-report.json`, 종료 코드 0 ACCEPT / 1 REJECT / 2 UNKNOWN. 증인은 코드를 고치지 않고 브라우저(헤드리스 포함)를 실행하지 않으며 10분 상한을 둔다. REJECT는 PLAN.md `[!]` → RECOVERY 실패 루프로 돌아가고 재검증 3회 뒤 BLOCKED.
+- **교차 일관성 점검**: `scripts/check_consistency.py <PRD 폴더>`가 PRD 완료 기준 ↔ VALIDATION 완료 기준 매핑 ↔ acceptance.json id의 누락·고아·중복·불일치를 읽기 전용으로 보고한다(불일치 시 종료 코드 1). Step 7에서 실행한다.
+- 테스트 `tests/test_witness_consistency.py`(unittest, 로컬 http.server) 추가.
+
 ## 0.10.0 (2026-11-23)
 
 - **Codex에서도 같은 스킬로 동작**: 검토 문서 5종·acceptance.json·PLAN/PROGRESS 형식은 두 하네스가 같다. Claude Code는 Step 9 승인 뒤 응답 마지막 줄 `/goal`을 훅이 실행하는 기존 동작 그대로이고, Codex는 승인 뒤 `create_goal`로 골을 시작한다(`skills/goaljaby/references/codex.md`).
