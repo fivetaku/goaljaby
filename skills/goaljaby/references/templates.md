@@ -468,6 +468,7 @@ Step 5에서 5개 문서와 함께 생성한다. PRD 완료 기준 중 **명령�
 
 규칙:
 - 최상위는 배열이다. 각 항목은 정확히 `id`·`criterion`·`check_command`·`passes`·`evidence` 다섯 키를 가진다. 키 이름은 번역하지 않고, `criterion` 값만 `output_lang`으로 쓴다.
+- 기준은 이번 골의 PRD 완료 기준에서만 뽑는다. PRD가 후속 Phase·범위 밖·가정 원장의 기본값으로 미룬 기능은 원 요청 문장에 있어도 항목으로 만들지 않는다. 대신 VALIDATION.md `사람 확인 항목`에 `범위 밖으로 미룸: <기능> (근거: <PRD 위치>)`로 적어 사람이 미룬 결정을 확인하게 한다.
 - 생성 시 모든 `passes`는 `false`, `evidence`는 `""`다.
 - 골 실행 중에는 `check_command`를 실제로 돌린 뒤에만 `passes`를 `true`로 바꾸고 `evidence`에 출력 요약·종료 코드·시각을 적는다. `id`·`criterion`·`check_command` 수정과 항목 삭제는 금지다.
 - `id`는 `AC-01`부터 차례로 붙이고 VALIDATION.md 매핑 표와 1:1로 맞춘다.
