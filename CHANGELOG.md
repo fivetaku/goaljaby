@@ -1,10 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.11.0 (2026-12-04)
 
 - **독립 증인 단계 (VERIFY.md)**: 골 세션이 스스로 채점하면 실호출 실패·CI 실패·원본 훼손을 놓친다(2026-12 증인 실험: 읽기 리뷰어 치명 0/3). 이제 Step 5가 `VERIFY.md`(증인 지시서)와 `verify_witness.py`를 함께 만든다. 증인은 새 맥락에서 깨끗한 `git clone` + 격리 HOME으로 acceptance.json `check_command`와 CI 게이트를 돌리고, VALIDATION.md `## 보호 산출물`의 sha256을 실행 전후로 대조하고(런타임 훼손 포함), `## API 스모크`의 GET을 1회 실호출한다(429는 간격 재시도 뒤에도 429면 unknown, 그 밖의 4xx·5xx는 fail). seed에서도 통과하는 검사는 `non_discriminating`으로 표시한다. 결과는 `witness-report.json`, 종료 코드 0 ACCEPT / 1 REJECT / 2 UNKNOWN. 증인은 코드를 고치지 않고 브라우저(헤드리스 포함)를 실행하지 않으며 10분 상한을 둔다. REJECT는 PLAN.md `[!]` → RECOVERY 실패 루프로 돌아가고 재검증 3회 뒤 BLOCKED.
 - **교차 일관성 점검**: `scripts/check_consistency.py <PRD 폴더>`가 PRD 완료 기준 ↔ VALIDATION 완료 기준 매핑 ↔ acceptance.json id의 누락·고아·중복·불일치를 읽기 전용으로 보고한다(불일치 시 종료 코드 1). Step 7에서 실행한다.
-- 테스트 `tests/test_witness_consistency.py`(unittest, 로컬 http.server) 추가.
+- **차분 실행 (`## 차분 실행`)**: brownfield 골에서 기존 기능을 같은 고정 입력으로 seed와 결과물에서 돌려, 요청이 바꾸라고 하지 않은 기존 기록(계획 원문·장부·해시)이 바뀌면 REJECT한다. 시각·UUID·클론 경로 정규화, JSON 키 추가·JSONL 행 삽입 허용, seed를 두 번 돌려 실행마다 바뀌는 값은 비교에서 뺀다. 해시는 그 해시가 가리키는 파일의 변경이 정상 범위일 때만 바뀌어도 된다.
+- **준비 단계·환경 분류**: `## 준비`에서 CI처럼 의존성·미리 빌드된 바이너리를 받는다. 명령·모듈·네이티브 애드온 없음, seed에서도 같은 실패는 결함이 아닌 unknown. CI 워크플로의 검사 명령은 자동 포함.
+- acceptance.json은 PRD 완료 기준에서만 뽑고, PRD가 미룬 기능은 사람 확인 항목에 적는다.
+- 효과 측정(블라인드 증인 9개 결과물): 치명 결함 K1·K2·K3 모두 원인과 함께 REJECT, 결함 없는 결과물 거짓 REJECT 0.
+- 테스트 `tests/test_witness_consistency.py`(unittest 24개, 로컬 http.server) 추가.
 
 ## 0.10.0 (2026-11-23)
 
