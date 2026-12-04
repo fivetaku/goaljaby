@@ -43,6 +43,7 @@ GUARD_HEADINGS = ("보호 산출물", "Protected Artifacts")
 API_HEADINGS = ("API 스모크", "API Smoke")
 CI_HEADINGS = ("CI 게이트", "CI Gates")
 BROWSER_HEADINGS = ("브라우저 필요 항목", "Browser-Only Checks")
+SETUP_HEADINGS = ("준비", "Setup")
 
 
 def now_iso():
@@ -88,6 +89,40 @@ def parse_ci(items):
         m = re.match(r"^`(.+)`", it)
         gates.append((f"gate{i}", (m.group(1) if m else it).strip()))
     return gates
+
+
+# CI 워크플로에서 검사(게이트) 명령을 결정론적으로 찾는다. 에이전트가 고른 목록만 믿으면
+# 회차마다 게이트가 빠지거나 바뀐다(2026-12 재실험: package.json 스크립트로 대체해 G4 게이트 누락).
+CI_GATE_WORDS = re.compile(r"\b(check|gate|gates|lint|verify|validate|typecheck|fmt|format)\b|ci-[\w-]*gate|:check\b", re.I)
+CI_SKIP_WORDS = re.compile(r"\b(install|build|deploy|publish|release|upload|download|docker|sudo|apt-get|brew|curl|wget|gh |git[ ]push|rustup|smoke)\b", re.I)
+
+
+def discover_ci_gates(clone):
+    """`.github/workflows/*.yml`의 한 줄 `run:` 명령 중 검사 성격(check·gate·lint·verify)이고
+    설치·빌드·배포·네트워크 단계가 아닌 것. 여러 줄 스크립트·변수(${{ }})가 든 줄은 넣지 않는다."""
+    wf = os.path.join(clone, ".github", "workflows")
+    found = []
+    if not os.path.isdir(wf):
+        return found
+    for fn in sorted(os.listdir(wf)):
+        if not fn.endswith((".yml", ".yaml")):
+            continue
+        try:
+            with open(os.path.join(wf, fn), encoding="utf-8", errors="replace") as f:
+                lines = f.read().splitlines()
+        except OSError:
+            continue
+        for ln in lines:
+            m = re.match(r"^\s*(?:-\s*)?run:\s*(\S.*)$", ln)
+            if not m:
+                continue
+            cmd = m.group(1).strip()
+            if cmd.startswith(("|", ">")) or "${{" in cmd or "$(" in cmd:
+                continue
+            if CI_GATE_WORDS.search(cmd) and not CI_SKIP_WORDS.search(cmd):
+                if cmd not in [c for _, c in found]:
+                    found.append((f"auto:{fn}:{len(found) + 1}", cmd))
+    return found
 
 
 def parse_api(items):
@@ -147,7 +182,9 @@ def isolated_env(home):
 ENV_FAILURE_RX = re.compile(
     r"command not found|: not found|No module named '?(pytest|pip|uv|setuptools)\b|"
     r"No such file or directory: '?(python|node|bun|uv|npm|pnpm|cargo)\b|"
-    r"(uv|bun|node|npm|pnpm|cargo|pytest): (command )?not found")
+    r"(uv|bun|node|npm|pnpm|cargo|pytest): (command )?not found|"
+    r"Cannot find (module|package) '(?![./])[^']+'|ModuleNotFoundError: No module named '(?!\.)|"
+    r"\.node['\"]?\s*(was compiled|not found|cannot be opened)|dlopen\(|Cannot find module '[^']*\.node'|native addon")
 
 
 def classify_exit(code, out):
@@ -297,6 +334,20 @@ def witness(a):
     try:
         clone = os.path.join(tmp, "work")
         clone_at(repo, work_sha, clone)
+        # 0) 준비 단계(의존성 설치·미리 빌드된 바이너리 받기) — CI처럼 검사 전에 돌린다.
+        setup = [re.sub(r"^`(.+)`$", r"\1", x).strip() for x in section_lines(ver_md, SETUP_HEADINGS)]
+        setup_ok = True
+        for cmd in setup:
+            code, out = run_cmd(cmd, clone, env, left())
+            rep["notes"].append(f"준비: `{cmd}` exit {code}")
+            if code != 0:
+                setup_ok = False
+                rep["unknowns"].append(f"준비 명령 실패(`{cmd}`, exit {code}) — 이후 실패는 환경 탓일 수 있음: {out[-300:]}")
+        listed = {c for _, c in gates}
+        auto = [(n, c) for n, c in discover_ci_gates(clone) if c not in listed]
+        if auto:
+            gates = gates + auto
+            rep["notes"].append(f"CI 워크플로에서 검사 명령 {len(auto)}개를 자동으로 더함: " + ", ".join(c for _, c in auto)[:400])
         env = isolated_env(os.path.join(tmp, "home"))
 
         # 1) 보호 산출물 해시(전)
@@ -374,6 +425,9 @@ def witness(a):
             seed_dir = os.path.join(tmp, "seed")
             clone_at(repo, seed_sha, seed_dir)
             seed_env = isolated_env(os.path.join(tmp, "home-seed"))
+            for cmd in setup:
+                code, _ = run_cmd(cmd, seed_dir, seed_env, left())
+                rep["notes"].append(f"준비(seed): `{cmd}` exit {code}")
             for cid, cmd in plan:
                 r = results[cid]
                 is_ci = cid.startswith("CI:")
@@ -383,7 +437,7 @@ def witness(a):
                 if code is None:
                     rep["notes"].append(f"{cid}: seed 재실행 시간 초과 — 변별력 미확정")
                     continue
-                if not is_ci and r["status"] == "fail" and code != 0 and same_failure(r["evidence"], out):
+                if r["status"] == "fail" and code != 0 and (is_ci or same_failure(r["evidence"], out)):
                     # 변경 전에도 같은 오류로 실패 — 결과물이 만든 결함이 아니라 기존 문제·환경 문제다.
                     r["status"] = "unknown"
                     r["evidence"] = (f"[seed {seed_sha[:12]}에서도 같은 오류로 실패 — 기존 문제/환경]\n" + r["evidence"])[-EVIDENCE_CHARS:]

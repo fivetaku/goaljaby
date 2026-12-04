@@ -501,6 +501,12 @@ python3 {OUTPUT_DIR}/verify_witness.py --repo {REPO_ROOT} --seed {SEED_REF} --wo
 - 종료 코드 0 = ACCEPT, 1 = REJECT, 2 = UNKNOWN. 출력 한 줄과 종료 코드를 그대로 보인다.
 - 스크립트를 돌린 뒤 `witness-report.json`의 `findings`·`unknowns`를 읽고, 필요하면 같은 클론 안에서 읽기 전용으로 원인을 더 확인해 `findings`의 근거를 보탠다(예: 500의 원인이 된 요청 파라미터).
 
+## 준비
+
+깨끗한 클론에서 검사를 돌리기 전에 필요한 준비 명령(의존성 설치, CI가 내려받는 미리 빌드된 바이너리 받기 등)을 한 줄씩 적는다. 줄 규칙: ``- `<명령>` ``. 증인 스크립트가 결과물 클론과 seed 클론 모두에서 검사 전에 돌린다. 준비가 실패하면 이후 실패는 환경 탓일 수 있어 `unknown`으로 남는다. CI 워크플로의 검사 명령(`run:`)은 스크립트가 자동으로 더한다.
+
+{SETUP_ROWS_OR_NONE}
+
 ## API 스모크
 
 결과물이 외부 API를 부르면 대표 요청을 한 줄씩 적는다. 줄 규칙: `- GET <전체 URL>` (쿼리 파라미터 포함, 시크릿은 넣지 않는다). 증인은 1회 실호출해 HTTP 상태와 요청 URL 전체를 남긴다. 429는 간격을 두고 다시 불러 그래도 429면 `unknown`(원인 미확정), 그 밖의 4xx·5xx는 `fail`이다.
@@ -529,10 +535,11 @@ python3 {OUTPUT_DIR}/verify_witness.py --repo {REPO_ROOT} --seed {SEED_REF} --wo
 ````
 
 슬롯 규칙:
+- `{SETUP_ROWS_OR_NONE}`: 레포 README·CI 워크플로의 설치·사전 빌드 받기 단계(예: `bun install --frozen-lockfile`, `uv sync`). 시크릿이 필요한 단계는 넣지 않는다. 없으면 `없음`.
 - `{API_SMOKE_ROWS_OR_NONE}`: PRD·코드에서 결과물이 부르는 외부 API를 찾아 대표 GET 1~3개. 없으면 `없음`. 인증 헤더가 필요한 API는 넣지 않고 `없음 (인증 필요 — 사람 확인 항목으로)`로 둔다.
 - `{CI_GATE_ROWS_OR_NONE}`: `.github/workflows/`·`Makefile`·`package.json` scripts에서 CI가 돌리는 검사 명령. 브라우저를 띄우는 명령은 넣지 않는다. 없으면 `없음`.
 - `{BROWSER_ONLY_ROWS_OR_NONE}`: acceptance.json 항목 중 브라우저 실행이 필요한 id. 없으면 `없음`.
-- `{REPO_ROOT}`·`{OUTPUT_DIR}`는 절대 경로로 채운다. 헤딩은 §헤딩 맵의 VERIFY 행으로 `output_lang`에 맞춘다 — 증인 스크립트는 ko·en 헤딩(`## API 스모크`/`## API Smoke`, `## CI 게이트`/`## CI Gates`, `## 브라우저 필요 항목`/`## Browser-Only Checks`)을 읽는다.
+- `{REPO_ROOT}`·`{OUTPUT_DIR}`는 절대 경로로 채운다. 헤딩은 §헤딩 맵의 VERIFY 행으로 `output_lang`에 맞춘다 — 증인 스크립트는 ko·en 헤딩(`## 준비`/`## Setup`, `## API 스모크`/`## API Smoke`, `## CI 게이트`/`## CI Gates`, `## 브라우저 필요 항목`/`## Browser-Only Checks`)을 읽는다.
 
 ---
 
