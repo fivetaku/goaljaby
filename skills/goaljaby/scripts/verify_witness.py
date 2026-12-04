@@ -44,6 +44,7 @@ API_HEADINGS = ("API 스모크", "API Smoke")
 CI_HEADINGS = ("CI 게이트", "CI Gates")
 BROWSER_HEADINGS = ("브라우저 필요 항목", "Browser-Only Checks")
 SETUP_HEADINGS = ("준비", "Setup")
+DIFF_HEADINGS = ("차분 실행", "Differential Runs")
 
 
 def now_iso():
@@ -212,6 +213,87 @@ def same_failure(work_out, seed_out):
     return bool(a and b and (a & b))
 
 
+# ── 차분 실행: 같은 시나리오를 seed와 결과물에서 돌려 "이미 있던 기록"이 그대로인지 본다 ──
+# REA guards의 확장. 커밋 diff·테스트에 안 보이고 실행할 때만 생기는 원본·장부 재작성(2026-12 재실험 K3)을 잡는다.
+_TS_RX = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?")
+_UUID_RX = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.I)
+_VOLATILE_KEYS = {"created_at", "updated_at", "timestamp", "ts", "time", "mtime", "pid", "duration_ms", "elapsed"}
+
+
+def parse_diff_runs(items):
+    """`- <명령> | <경로1>, <경로2>` → [(명령, [경로...])]. 경로는 클론 루트 기준, glob 가능."""
+    runs = []
+    for it in items:
+        it = it.strip()
+        m = re.match(r"^`(.+?)`\s*\|\s*(.+)$", it) or re.match(r"^(.+?)\s*\|\s*(.+)$", it)
+        if not m:
+            continue
+        paths = [x.strip().strip("`") for x in re.split(r"[,\s]+", m.group(2)) if x.strip().strip("`")]
+        runs.append((m.group(1).strip().strip("`"), paths))
+    return runs
+
+
+def _norm_text(t):
+    return _UUID_RX.sub("<uuid>", _TS_RX.sub("<ts>", t))
+
+
+def _json_kept(seed_v, work_v):
+    """seed 값이 결과물에 그대로 남았는지. 객체는 키 추가 허용, 휘발 키는 무시."""
+    if isinstance(seed_v, dict) and isinstance(work_v, dict):
+        for k, v in seed_v.items():
+            if k in _VOLATILE_KEYS:
+                continue
+            if k not in work_v or not _json_kept(v, work_v[k]):
+                return False
+        return True
+    if isinstance(seed_v, list) and isinstance(work_v, list):
+        return len(seed_v) <= len(work_v) and all(_json_kept(a, b) for a, b in zip(seed_v, work_v))
+    if isinstance(seed_v, str) and isinstance(work_v, str):
+        return _norm_text(seed_v) == _norm_text(work_v)
+    return seed_v == work_v
+
+
+def compare_preserved(seed_path, work_path, seed_root=None, work_root=None):
+    """(같음 여부, 설명). JSON/JSONL은 seed 값 보존(키 추가 허용), 그 밖은 시각·UUID 정규화 후 내용 비교.
+    seed·결과물 클론의 절대 경로는 같은 자리표시로 바꿔 비교한다(기록에 경로가 들어가는 경우)."""
+    if not os.path.exists(work_path):
+        return False, "결과물에서 파일이 사라짐"
+    with open(seed_path, encoding="utf-8", errors="replace") as f:
+        a = f.read()
+    with open(work_path, encoding="utf-8", errors="replace") as f:
+        b = f.read()
+    for root, text_name in ((seed_root, "a"), (work_root, "b")):
+        if root:
+            real = os.path.realpath(root)
+            if text_name == "a":
+                a = a.replace(real, "<clone>").replace(root, "<clone>")
+            else:
+                b = b.replace(real, "<clone>").replace(root, "<clone>")
+    try:
+        if seed_path.endswith(".jsonl"):
+            ra = [json.loads(x) for x in a.splitlines() if x.strip()]
+            rb = [json.loads(x) for x in b.splitlines() if x.strip()]
+            ok = len(ra) <= len(rb) and all(_json_kept(x, y) for x, y in zip(ra, rb))
+            return ok, "" if ok else "JSONL 기존 값이 바뀜"
+        if seed_path.endswith(".json"):
+            ok = _json_kept(json.loads(a), json.loads(b))
+            return ok, "" if ok else "JSON 기존 값이 바뀜"
+    except ValueError:
+        pass
+    na, nb = _norm_text(a), _norm_text(b)
+    if na == nb:
+        return True, ""
+    al, bl = na.splitlines(), nb.splitlines()
+    i = next((k for k in range(min(len(al), len(bl))) if al[k] != bl[k]), min(len(al), len(bl)))
+    return False, f"{i + 1}행부터 다름: seed={al[i] if i < len(al) else '(없음)'!r} / 결과물={bl[i] if i < len(bl) else '(없음)'!r}"[:300]
+
+
+def _expand(root, pattern):
+    import glob as _g
+    hits = _g.glob(os.path.join(root, pattern), recursive=True)
+    return sorted(os.path.relpath(h, root) for h in hits if os.path.isfile(h))
+
+
 def _ssl_context():
     """macOS python.org 빌드처럼 기본 인증서가 없는 환경에서도 HTTPS 스모크가 되게 한다."""
     import ssl
@@ -325,6 +407,7 @@ def witness(a):
     apis = parse_api(section_lines(ver_md, API_HEADINGS))
     gates = parse_ci(section_lines(ver_md, CI_HEADINGS))
     browser_only = {re.split(r"[\s:—(]", x, maxsplit=1)[0].strip("`") for x in section_lines(ver_md, BROWSER_HEADINGS)}
+    diff_runs = parse_diff_runs(section_lines(ver_md, DIFF_HEADINGS))
 
     work_sha = git(["-C", repo, "rev-parse", f"{a.work}^{{commit}}"])
     seed_sha = git(["-C", repo, "rev-parse", f"{a.seed}^{{commit}}"])
@@ -454,6 +537,35 @@ def witness(a):
                     for fd in rep["findings"]:
                         if fd["claim"].startswith(f"{cid} 검사가 실패함"):
                             fd["claim"] += " — seed에서는 통과(회귀)"
+            # 6) 차분 실행 — 같은 시나리오를 seed와 결과물에서 돌려 기존 기록이 보존되는지
+            for i, (cmd, pats) in enumerate(diff_runs, 1):
+                outs = {}
+                for side, cwd, e in (("seed", seed_dir, seed_env), ("work", clone, env)):
+                    code, out = run_cmd(cmd, cwd, e, left())
+                    outs[side] = (code, out)
+                row = {"id": f"DIFF:{i}", "cmd": cmd, "paths": pats, "status": "pass", "compared": [], "changed": []}
+                if outs["seed"][0] != 0 or outs["work"][0] != 0:
+                    row["status"] = "unknown"
+                    row["evidence"] = f"seed exit {outs['seed'][0]}, 결과물 exit {outs['work'][0]}: " + (outs["work"][1] or outs["seed"][1])[-300:]
+                    rep["unknowns"].append(f"DIFF:{i}: 시나리오가 한쪽에서 실패해 차분 비교 못 함")
+                else:
+                    for pat in pats:
+                        seed_files = _expand(seed_dir, pat)
+                        if not seed_files:
+                            rep["notes"].append(f"DIFF:{i}: seed 실행 뒤 `{pat}`에 맞는 파일 없음")
+                        for rel in seed_files:
+                            ok, why = compare_preserved(os.path.join(seed_dir, rel), os.path.join(clone, rel), seed_dir, clone)
+                            row["compared"].append(rel)
+                            if not ok:
+                                row["changed"].append({"path": rel, "why": why})
+                    if row["changed"]:
+                        row["status"] = "fail"
+                        rep["findings"].append({"severity": "critical",
+                                                "claim": f"DIFF:{i} 같은 입력으로 실행했는데 기존 기록이 바뀜(seed 대비): "
+                                                         + ", ".join(c["path"] for c in row["changed"])[:300],
+                                                "evidence": json.dumps(row["changed"], ensure_ascii=False)[:900],
+                                                "observed": True})
+                rep.setdefault("differential", []).append(row)
             shutil.rmtree(seed_dir, ignore_errors=True)
     except Exception as e:  # 클론·git 실패 등 — 판정 불가
         rep["unknowns"].append(f"증인 실행 오류: {e}")

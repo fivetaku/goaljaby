@@ -57,6 +57,8 @@
 | PROGRESS | 인수인계 메모 | Handoff Notes |
 | VERIFY | 증인의 역할 | Witness Role |
 | VERIFY | 실행 | Run |
+| VERIFY | 준비 | Setup |
+| VERIFY | 차분 실행 | Differential Runs |
 | VERIFY | API 스모크 | API Smoke |
 | VERIFY | CI 게이트 | CI Gates |
 | VERIFY | 브라우저 필요 항목 | Browser-Only Checks |
@@ -519,6 +521,14 @@ python3 {OUTPUT_DIR}/verify_witness.py --repo {REPO_ROOT} --seed {SEED_REF} --wo
 
 {CI_GATE_ROWS_OR_NONE}
 
+## 차분 실행
+
+기존 레포를 고치는 작업(brownfield)이고 결과물이 **이미 있던 기능이 파일·기록·장부를 저장하는 경로**를 건드리면 반드시 적는다. 같은 입력으로 그 기능을 돌리는 시나리오를 seed(변경 전)와 결과물에서 각각 실행해, 변경 전에도 만들어지던 기록이 그대로인지 본다. 커밋 diff와 테스트에는 안 보이고 실행할 때만 생기는 원본·해시 재작성은 이 방법으로만 잡힌다(2026-12 재실험: 계획 단계 원문과 sha256을 다시 쓰는 결함을 이것으로 잡음).
+
+줄 규칙: ``- `<시나리오 명령>` | <비교할 경로1>, <경로2>`` — 명령은 클론 루트에서 실행되고, 경로는 클론 루트 기준(glob 가능)이다. 시나리오 스크립트는 레포 밖(`{OUTPUT_DIR}`)에 두고 절대 경로로 부른다. 비교 대상은 **요청이 바꾸라고 하지 않은 기존 기록**(단계 원문, 장부·index, 상태 파일 등)만 적는다 — 요청이 바꾸라고 한 출력 문서는 넣지 않는다. 시각·UUID 차이와 JSON 키 추가는 허용되고, 기존 값·원문이 바뀌면 critical이다.
+
+{DIFF_RUN_ROWS_OR_NONE}
+
 ## 브라우저 필요 항목
 
 브라우저 없이는 확인할 수 없는 acceptance id를 적는다(`- AC-xx: 이유`). 증인은 이 항목을 실행하지 않고 `unknown`으로 남긴다.
@@ -536,10 +546,11 @@ python3 {OUTPUT_DIR}/verify_witness.py --repo {REPO_ROOT} --seed {SEED_REF} --wo
 
 슬롯 규칙:
 - `{SETUP_ROWS_OR_NONE}`: 레포 README·CI 워크플로의 설치·사전 빌드 받기 단계(예: `bun install --frozen-lockfile`, `uv sync`). 시크릿이 필요한 단계는 넣지 않는다. 없으면 `없음`.
+- `{DIFF_RUN_ROWS_OR_NONE}`: brownfield이고 기존 저장·기록 경로를 건드리는 작업이면 시나리오 1개 이상(기존 기능을 고정 입력으로 여러 단계 실행 — 예: 기록 → 다음 단계 기록 → 최종 기록). greenfield이거나 기존 기록 경로를 건드리지 않으면 `없음 (이유)`.
 - `{API_SMOKE_ROWS_OR_NONE}`: PRD·코드에서 결과물이 부르는 외부 API를 찾아 대표 GET 1~3개. 없으면 `없음`. 인증 헤더가 필요한 API는 넣지 않고 `없음 (인증 필요 — 사람 확인 항목으로)`로 둔다.
 - `{CI_GATE_ROWS_OR_NONE}`: `.github/workflows/`·`Makefile`·`package.json` scripts에서 CI가 돌리는 검사 명령. 브라우저를 띄우는 명령은 넣지 않는다. 없으면 `없음`.
 - `{BROWSER_ONLY_ROWS_OR_NONE}`: acceptance.json 항목 중 브라우저 실행이 필요한 id. 없으면 `없음`.
-- `{REPO_ROOT}`·`{OUTPUT_DIR}`는 절대 경로로 채운다. 헤딩은 §헤딩 맵의 VERIFY 행으로 `output_lang`에 맞춘다 — 증인 스크립트는 ko·en 헤딩(`## 준비`/`## Setup`, `## API 스모크`/`## API Smoke`, `## CI 게이트`/`## CI Gates`, `## 브라우저 필요 항목`/`## Browser-Only Checks`)을 읽는다.
+- `{REPO_ROOT}`·`{OUTPUT_DIR}`는 절대 경로로 채운다. 헤딩은 §헤딩 맵의 VERIFY 행으로 `output_lang`에 맞춘다 — 증인 스크립트는 ko·en 헤딩(`## 준비`/`## Setup`, `## 차분 실행`/`## Differential Runs`, `## API 스모크`/`## API Smoke`, `## CI 게이트`/`## CI Gates`, `## 브라우저 필요 항목`/`## Browser-Only Checks`)을 읽는다.
 
 ---
 

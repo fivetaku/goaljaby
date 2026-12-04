@@ -268,5 +268,51 @@ class SetupSectionTest(unittest.TestCase):
         self.assertEqual(rep["verdict"], "ACCEPT", p.stdout + p.stderr + json.dumps(rep, ensure_ascii=False)[:800])
         shutil.rmtree(root, ignore_errors=True)
 
+
+class DifferentialRunTest(unittest.TestCase):
+    """같은 시나리오를 seed·결과물에서 돌려 기존 기록이 바뀌면 REJECT, 키 추가·시각 차이는 허용."""
+
+    def _run(self, work_tool, seed_tool='printf "%s" "$1" > rec/stage.md; echo "{\\"stage\\":\\"p\\",\\"created_at\\":\\"$(date -u +%Y-%m-%dT%H:%M:%S)Z\\"}" > rec/index.jsonl'):
+        import tempfile, subprocess as sp
+        root = tempfile.mkdtemp(prefix="wt-diff-")
+        repo = os.path.join(root, "repo"); prd = os.path.join(root, "prd"); os.makedirs(repo); os.makedirs(prd)
+        env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@l", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@l"}
+        g = lambda *a: sp.run(["git", "-C", repo, *a], check=True, capture_output=True, env=env)
+        w = lambda name, body: open(os.path.join(repo, name), "w").write(body)
+        g("init", "-q"); w("tool.sh", "mkdir -p rec\n" + seed_tool + "\n"); g("add", "-A"); g("commit", "-qm", "seed"); g("tag", "seed")
+        w("tool.sh", "mkdir -p rec\n" + work_tool + "\n"); g("add", "-A"); g("commit", "-qm", "work"); g("tag", "work")
+        json.dump([], open(os.path.join(prd, "acceptance.json"), "w"))
+        open(os.path.join(prd, "VERIFY.md"), "w").write("# VERIFY\n\n## 차분 실행\n\n- `sh tool.sh PLAN` | rec/stage.md, rec/index.jsonl\n")
+        out = os.path.join(root, "r.json")
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "goaljaby", "scripts", "verify_witness.py")
+        sp.run([sys.executable, script, "--repo", repo, "--seed", "seed", "--work", "work", "--prd", prd, "--out", out, "--timeout", "120"], capture_output=True)
+        rep = json.load(open(out)); shutil.rmtree(root, ignore_errors=True)
+        return rep
+
+    def test_rewritten_record_is_rejected(self):
+        rep = self._run('printf "%s\\n## DAG" "$1" > rec/stage.md; echo "{\\"stage\\":\\"p\\"}" > rec/index.jsonl')
+        self.assertEqual(rep["verdict"], "REJECT", json.dumps(rep, ensure_ascii=False)[:600])
+        self.assertTrue(any("rec/stage.md" in c["path"] for d in rep["differential"] for c in d["changed"]))
+
+    def test_added_keys_and_timestamps_are_allowed(self):
+        rep = self._run('printf "%s" "$1" > rec/stage.md; echo "{\\"stage\\":\\"p\\",\\"created_at\\":\\"2030-01-01T00:00:00Z\\",\\"dag\\":1}" > rec/index.jsonl')
+        self.assertEqual(rep["verdict"], "ACCEPT", json.dumps(rep, ensure_ascii=False)[:600])
+
+
+class ComparePreservedPathTest(unittest.TestCase):
+    def test_clone_paths_in_records_are_normalized(self):
+        import tempfile, importlib.util as u
+        sp_ = u.spec_from_file_location("vw2", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "goaljaby", "scripts", "verify_witness.py"))
+        m = u.module_from_spec(sp_); sp_.loader.exec_module(m)
+        root = tempfile.mkdtemp(prefix="wt-cmp-")
+        sd, wd = os.path.join(root, "seed"), os.path.join(root, "work")
+        os.makedirs(sd); os.makedirs(wd)
+        open(os.path.join(sd, "i.jsonl"), "w").write(json.dumps({"path": sd + "/s.md", "sha256": "a"}) + "\n")
+        open(os.path.join(wd, "i.jsonl"), "w").write(json.dumps({"path": wd + "/s.md", "sha256": "a", "dag": 1}) + "\n")
+        self.assertTrue(m.compare_preserved(os.path.join(sd, "i.jsonl"), os.path.join(wd, "i.jsonl"), sd, wd)[0])
+        open(os.path.join(wd, "i.jsonl"), "w").write(json.dumps({"path": wd + "/s.md", "sha256": "b"}) + "\n")
+        self.assertFalse(m.compare_preserved(os.path.join(sd, "i.jsonl"), os.path.join(wd, "i.jsonl"), sd, wd)[0])
+        shutil.rmtree(root, ignore_errors=True)
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
