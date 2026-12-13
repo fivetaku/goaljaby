@@ -1,0 +1,7 @@
+{
+  "name": "goaljaby",
+  "version": "0.11.1",
+  "description": "Prepare a reviewed PRD and start a Codex goal after approval.",
+  "skills": "./skills/",
+  "hooks": { "hooks": {} }
+}
