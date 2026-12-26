@@ -321,6 +321,31 @@ class ComparePreservedPathTest(unittest.TestCase):
         shutil.rmtree(root, ignore_errors=True)
 
 
+class RunCmdTimeoutTest(unittest.TestCase):
+    def test_timeout_does_not_wait_for_children(self):
+        """sh가 띄운 자식이 출력을 쥐고 있어도 시간이 되면 바로 돌아온다."""
+        import importlib.util as u, time
+        sp_ = u.spec_from_file_location("vw3", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "goaljaby", "scripts", "verify_witness.py"))
+        m = u.module_from_spec(sp_); sp_.loader.exec_module(m)
+        t = time.monotonic()
+        code, out = m.run_cmd("echo 시작; sleep 40 & sleep 40", os.getcwd(), dict(os.environ), 2)
+        self.assertIsNone(code)
+        self.assertIn("시작", out)
+        self.assertLess(time.monotonic() - t, 20)
+
+    @unittest.skipIf(os.name == "nt", "윈도우에는 setsid가 없고 출력을 파일로 받는다")
+    def test_timeout_does_not_wait_for_detached_children(self):
+        """스스로 다른 무리로 떨어져 나간 자식은 함께 꺼지지 않는다. 그래도 그 자식을 기다리지 않는다."""
+        import importlib.util as u, time
+        sp_ = u.spec_from_file_location("vw4", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "goaljaby", "scripts", "verify_witness.py"))
+        m = u.module_from_spec(sp_); sp_.loader.exec_module(m)
+        t = time.monotonic()
+        code, out = m.run_cmd('echo 시작; "$PY" -c "import os, time; os.setsid(); time.sleep(30)" & sleep 30', os.getcwd(), dict(os.environ, PY=sys.executable), 2)
+        self.assertIsNone(code)
+        self.assertIn("시작", out)
+        self.assertLess(time.monotonic() - t, 20)
+
+
 class DifferentialNoiseMaskTest(DifferentialRunTest):
     def test_values_that_change_every_run_are_masked(self):
         rnd = 'printf "%s" "$1" > rec/stage.md; echo "{\\"stage\\":\\"p\\",\\"mutation_id\\":\\"$(od -An -N8 -tx1 /dev/urandom | tr -d \\" \\\\n\\")\\"}" > rec/index.jsonl'

@@ -23,7 +23,7 @@ SKILL.md 절차는 그대로 따르고, 아래 차이만 적용한다.
 ## 증인 단계·교차 점검
 
 - Step 5의 VERIFY.md·`verify_witness.py` 복사, Step 7의 `check_consistency.py` 실행은 Claude Code와 같다. 스크립트 경로는 `<플러그인 루트>/skills/goaljaby/scripts/`다.
-- 골 끝 증인은 새 맥락이어야 한다. Codex는 서브에이전트를 쓰지 않으므로, 골 세션이 직접 판정하지 말고 `python3 verify_witness.py …`의 종료 코드와 `witness-report.json`을 그대로 판정으로 쓰거나, 사람이 새 Codex 세션에서 VERIFY.md를 따르게 한다. 증인은 코드를 고치지 않고 브라우저(헤드리스 포함)를 실행하지 않는다.
+- 골 끝 증인은 새 맥락이어야 한다. Codex는 서브에이전트를 쓰지 않으므로, 골 세션이 직접 판정하지 말고 `python3 -I -X utf8 verify_witness.py …`의 종료 코드와 `witness-report.json`을 그대로 판정으로 쓰거나, 사람이 새 Codex 세션에서 VERIFY.md를 따르게 한다. 증인은 코드를 고치지 않고 브라우저(헤드리스 포함)를 실행하지 않는다.
 
 ## 그 밖의 차이
 

@@ -497,7 +497,7 @@ Step 5에서 5개 문서와 함께 생성한다. PRD 완료 기준 중 **명령�
 깨끗한 클론에서 아래 한 줄을 돌린다. 스크립트가 임시 폴더에 `git clone` → seed·work 체크아웃 → 격리 HOME → 보호 산출물 해시(전) → acceptance.json `check_command`·CI 게이트 실행 → 해시(후) → API 스모크 → seed 대비 변별력 검사를 한 번에 하고 `witness-report.json`을 쓴다.
 
 ```bash
-python3 {OUTPUT_DIR}/verify_witness.py --repo {REPO_ROOT} --seed {SEED_REF} --work HEAD --prd {OUTPUT_DIR} --out {OUTPUT_DIR}/witness-report.json --timeout 600
+python3 -I -X utf8 {OUTPUT_DIR}/verify_witness.py --repo {REPO_ROOT} --seed {SEED_REF} --work HEAD --prd {OUTPUT_DIR} --out {OUTPUT_DIR}/witness-report.json --timeout 600
 ```
 
 - `{SEED_REF}`는 골 시작 커밋이다(PROGRESS.md `골 시작 기록`의 시작 커밋).

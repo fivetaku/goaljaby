@@ -164,7 +164,7 @@ PRD acceptance criteria를 그룹화하여 마일스톤 초안 생성. ≤5개 �
 ### Step 6: goal-command.md 길이 확인 (목표 600자, 4,000자 컴팩트는 비상용)
 **타입**: prompt + Bash
 
-F 템플릿을 따르면 보통 600자 안에 들어 이 단계는 길이만 재고 끝난다. 600자를 넘을 때만 `compact-strategy.md`의 줄이기 단계를 인라인으로 적용하고, 4,000자 상한은 어떤 경우에도 넘지 않는다. 텍스트 변환은 Claude가 수행, 단계별 길이 측정은 `python3 -c "print(len(open('goal-command.md').read()))"`로 결정론적으로 측정.
+F 템플릿을 따르면 보통 600자 안에 들어 이 단계는 길이만 재고 끝난다. 600자를 넘을 때만 `compact-strategy.md`의 줄이기 단계를 인라인으로 적용하고, 4,000자 상한은 어떤 경우에도 넘지 않는다. 텍스트 변환은 Claude가 수행, 단계별 길이 측정은 `python3 -I -X utf8 -c "print(len(open('goal-command.md').read()))"`로 결정론적으로 측정.
 
 우선순위 5단계:
 
@@ -181,7 +181,7 @@ F 템플릿을 따르면 보통 600자 안에 들어 이 단계는 길이만 재
 
 LLM 인지에만 의존하지 않는다. Bash 도구로 결정론적 검증한다.
 
-1. **문자수 ≤ 4,000자 (목표 600자)**: `python3 -c "import sys; print(len(open(sys.argv[1]).read()))" goal-command.md` (UTF-8 char 단위). 600자 초과는 경고 — Step 6 줄이기를 다시 적용하고, 그래도 넘으면 Step 8 요약에 알린다.
+1. **문자수 ≤ 4,000자 (목표 600자)**: `python3 -I -X utf8 -c "import sys; print(len(open(sys.argv[1]).read()))" goal-command.md` (UTF-8 char 단위). 600자 초과는 경고 — Step 6 줄이기를 다시 적용하고, 그래도 넘으면 Step 8 요약에 알린다.
 2. **PROTECTED_CLAUSES 5종 한·영 OR 정규식 매칭**: `compact-strategy.md` §보호 영역의 5개 정규식을 `grep -P` 또는 Python으로 매칭. 5개 모두 hit 필수.
 2-1. **판정 가능한 조건 모양 (v0.9.0)**: `compact-strategy.md`의 `verify_condition_shape` — S1 `BLOCKED` 출구 + 멈춤 문구, S2 출력·종료 코드(exit code) 증거 문구, S3 빈 줄 없는 한 문단. `failures`가 비어야 한다.
 3. **`/goal ` 시작 검증**: `grep -cE '^/goal ' goal-command.md` 결과가 1 이상.
@@ -189,10 +189,10 @@ LLM 인지에만 의존하지 않는다. Bash 도구로 결정론적 검증한�
 4-1. **작업 상태 규칙 (v0.7.0)**: 새 PLAN.md는 마일스톤마다 `^- (목적|Purpose):` 줄(v0.7.2)과 `^- \[ \] M\d+[a-z]?-T\d+:` 행이 1개 이상이고 작업 ID 중복이 없어야 한다. goal-command.md는 `compact-strategy.md`의 `verify_task_rule`(PLAN.md 언급 + `[>]`·`[x]`·`[!]` 마커)을 통과해야 한다. 체크리스트가 없는 기존 PLAN(이어가기 분기)은 이 검사를 건너뛴다.
 4-2. **쉬운 말 점검 (v0.7.1)**: 새 PLAN.md의 작업 행과 마일스톤 이름을 한 줄씩 다시 읽고, PRD에서 처음 만든 약칭·코드명이나 비유·은어가 풀이 없이 남은 줄, 조건·동작이 셋 이상 이어진 줄, 무엇을 남기는지 빠진 "기록한다"류 줄을 찾아 고쳐 쓴다. 작업 ID·순서·개수는 바꾸지 않는다. 이 점검은 고쳐 쓰기만 하며 폐기 사유가 아니다.
 5. **acceptance 매핑 누락 없음**: VALIDATION.md의 `## 완료 기준 매핑` 테이블 행 수가 PRD acceptance criterion 수 이상인지 확인. 매핑 표에 상태 열이 없어야 한다.
-5-1. **완료 계약 JSON (v0.9.0)**: `python3 -c "import json;json.load(open('acceptance.json'))"` 종료 코드 0. 이어서 최상위가 배열이고 모든 항목이 정확히 `id`·`criterion`·`check_command`·`passes`·`evidence` 키를 가지며 `passes`는 `false`, `evidence`는 `""`, id 중복 없음인지 확인: `python3 -c "import json;a=json.load(open('acceptance.json'));K={'id','criterion','check_command','passes','evidence'};assert isinstance(a,list) and a and all(set(x)==K and x['passes'] is False and x['evidence']=='' for x in a) and len({x['id'] for x in a})==len(a)"`.
+5-1. **완료 계약 JSON (v0.9.0)**: `python3 -I -X utf8 -c "import json;json.load(open('acceptance.json'))"` 종료 코드 0. 이어서 최상위가 배열이고 모든 항목이 정확히 `id`·`criterion`·`check_command`·`passes`·`evidence` 키를 가지며 `passes`는 `false`, `evidence`는 `""`, id 중복 없음인지 확인: `python3 -I -X utf8 -c "import json;a=json.load(open('acceptance.json'));K={'id','criterion','check_command','passes','evidence'};assert isinstance(a,list) and a and all(set(x)==K and x['passes'] is False and x['evidence']=='' for x in a) and len({x['id'] for x in a})==len(a)"`.
 5-2. **사람 확인 분리**: VALIDATION.md 필수 검증 표에 "수동"·"manual"·"눈으로" 같은 사람 확인이 행으로 들어 있지 않아야 한다. 있으면 명령으로 바꾸거나 `사람 확인 항목`으로 옮긴다.
 5-3. **교차 일관성 점검**: `python3 "${CLAUDE_PLUGIN_ROOT}/skills/goaljaby/scripts/check_consistency.py" <output_dir>` 종료 코드 0. `{PRD_FILE}` 완료 기준 ↔ VALIDATION.md 완료 기준 매핑 ↔ acceptance.json id가 1:1인지, 누락·고아·중복 id가 없는지 읽기 전용으로 대조한다(사람 확인 `H` id는 acceptance.json에 없어도 된다). 불일치면 종료 코드 1과 함께 어느 id가 어디서 빠졌는지 나온다 — 해당 문서를 고쳐 다시 돌린다.
-5-4. **증인 지시서 VERIFY.md**: `test -f VERIFY.md && test -f verify_witness.py` 종료 코드 0, `python3 verify_witness.py --help` 종료 코드 0. VERIFY.md에 `## API 스모크`(en `## API Smoke`) 섹션이 있고 그 아래 줄이 `- GET <url>` 또는 `없음`이며, 브라우저(헤드리스 포함) 실행 금지·10분 상한·증인 REJECT → PLAN `[!]` 환류·재검증 3회 문구가 남아 있어야 한다. VALIDATION.md에 `## 보호 산출물`(en `## Protected Artifacts`) 섹션이 있어야 한다.
+5-4. **증인 지시서 VERIFY.md**: `test -f VERIFY.md && test -f verify_witness.py` 종료 코드 0, `python3 -I -X utf8 verify_witness.py --help` 종료 코드 0. VERIFY.md에 `## API 스모크`(en `## API Smoke`) 섹션이 있고 그 아래 줄이 `- GET <url>` 또는 `없음`이며, 브라우저(헤드리스 포함) 실행 금지·10분 상한·증인 REJECT → PLAN `[!]` 환류·재검증 3회 문구가 남아 있어야 한다. VALIDATION.md에 `## 보호 산출물`(en `## Protected Artifacts`) 섹션이 있어야 한다.
 6. **헤딩 언어 일관성 검사 (`output_lang` 기준)**: 생성 문서 헤딩이 모두 감지 언어여야 한다 — 교차 언어 헤딩 0건.
    - `output_lang = ko` → 영어 헤딩 잔존 검사: `grep -nE "^## (Required Checks|Targeted Checks|Human Checks|Manual Verification|Protected Artifacts|Witness Role|Setup|Differential Runs|API Smoke|CI Gates|Browser-Only Checks|Verdict and Feedback|Acceptance Criteria Mapping|Completion Contract|Not Done If|Core Rule|Failure Loop|Retry Limit|Git Checkpoints|Resuming After Compaction|Scope Control|Reorientation Rule|Revert Rule|Goal|Source Documents|Final Completion Criteria|Resume Order|Current Goal|Current Milestone|Checkpoint Commits|Completed|Last Validation|Failed Attempts|Decision Log|Current Best State|Next Step|Risks|Handoff Notes|Visual Verification|Milestone)\b"` → 0건.
    - `output_lang = en` → 한국어 헤딩 잔존 검사: `grep -nE "^## (필수 검증|마일스톤별 검증|사람 확인 항목|수동 확인 절차|보호 산출물|증인의 역할|실행|준비|차분 실행|API 스모크|CI 게이트|브라우저 필요 항목|판정과 환류|완료 기준 매핑|완료 계약|완료로 보지 않는 조건|시각 검증|기본 원칙|실패 루프|재시도 한계|git 체크포인트|컴팩션 뒤 재개|scope 잠금|방향 재확인 규칙|되돌리기 규칙|목표|참조 문서|최종 완료 기준|재개 순서|현재 골|현재 마일스톤|체크포인트 커밋|마지막 검증 결과|실패 시도|결정 기록|현재 가장 안정적인 상태|다음 단계|리스크|인수인계 메모|마일스톤|완료)"` → 0건.

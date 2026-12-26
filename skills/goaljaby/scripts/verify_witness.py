@@ -5,7 +5,7 @@
 실행 결과만 witness-report.json에 남긴다. 표준 라이브러리만 쓴다.
 
 사용:
-  python3 verify_witness.py --repo <git 디렉터리> --seed <ref> --work <ref> \
+  python3 -I -X utf8 verify_witness.py --repo <git 디렉터리> --seed <ref> --work <ref> \
       --prd <PRD 디렉터리> --out <witness-report.json> [--timeout 600]
 
 입력:
@@ -138,7 +138,7 @@ def parse_api(items):
 # ------------------------------------------------------------------ 실행
 
 def git(args, cwd=None, check=True):
-    p = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+    p = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if check and p.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)} 실패: {p.stderr.strip()[-400:]}")
     return p.stdout.strip()
@@ -246,8 +246,8 @@ def _covered_hash_ok(seed_v, work_v, siblings, derived):
     if not (isinstance(seed_v, str) and isinstance(work_v, str) and _HEX64.match(seed_v) and _HEX64.match(work_v)):
         return False
     for t in siblings.values():
-        if isinstance(t, str) and t.startswith("<clone>/"):
-            if "path:*" in derived or "path:" + t[len("<clone>/"):] in derived:
+        if isinstance(t, str) and t.replace(os.sep, "/").startswith("<clone>/"):
+            if "path:*" in derived or "path:" + t.replace(os.sep, "/")[len("<clone>/"):] in derived:
                 return True
     return False
 
@@ -319,6 +319,22 @@ def _load_json_any(path):
     return json.loads(t)
 
 
+def _strip_root(text, root):
+    """기록 속 클론 폴더의 절대 경로를 <clone>으로 바꾼다. JSON에 적힌 꼴(\\uXXXX, 두 겹 역슬래시)도 본다.
+    윈도우에서는 C:\\…, C:/…, Git Bash의 /c/…가 섞여 적힌다."""
+    forms = set()
+    for r in (root, os.path.realpath(root)):
+        names = [r]
+        if os.name == "nt":
+            s = r.replace("\\", "/")
+            names += [s] + (["/" + s[0].lower() + s[2:]] if s[1:2] == ":" else [])
+        for n in names:
+            forms |= {n, json.dumps(n)[1:-1], json.dumps(n, ensure_ascii=False)[1:-1]}
+    for f in sorted(forms, key=len, reverse=True):
+        text = text.replace(f, "<clone>")
+    return text
+
+
 def compare_preserved(seed_path, work_path, seed_root=None, work_root=None, volatile=frozenset(), derived=frozenset()):
     """(같음 여부, 설명). JSON/JSONL은 seed 값 보존(키 추가 허용), 그 밖은 시각·UUID 정규화 후 내용 비교.
     seed·결과물 클론의 절대 경로는 같은 자리표시로 바꿔 비교한다(기록에 경로가 들어가는 경우)."""
@@ -328,13 +344,10 @@ def compare_preserved(seed_path, work_path, seed_root=None, work_root=None, vola
         a = f.read()
     with open(work_path, encoding="utf-8", errors="replace") as f:
         b = f.read()
-    for root, text_name in ((seed_root, "a"), (work_root, "b")):
-        if root:
-            real = os.path.realpath(root)
-            if text_name == "a":
-                a = a.replace(real, "<clone>").replace(root, "<clone>")
-            else:
-                b = b.replace(real, "<clone>").replace(root, "<clone>")
+    if seed_root:
+        a = _strip_root(a, seed_root)
+    if work_root:
+        b = _strip_root(b, work_root)
     try:
         if seed_path.endswith(".jsonl"):
             ra = [json.loads(x) for x in a.splitlines() if x.strip()]
@@ -365,7 +378,7 @@ def compare_preserved(seed_path, work_path, seed_root=None, work_root=None, vola
 def _expand(root, pattern):
     import glob as _g
     hits = _g.glob(os.path.join(root, pattern), recursive=True)
-    return sorted(os.path.relpath(h, root) for h in hits if os.path.isfile(h))
+    return sorted(os.path.relpath(h, root).replace(os.sep, "/") for h in hits if os.path.isfile(h))
 
 
 def _ssl_context():
@@ -384,22 +397,47 @@ def _ssl_context():
         return None
 
 
+def _run_nt(cmd, cwd, env, timeout):
+    """윈도우에는 killpg가 없어 sh가 띄운 자식(개발 서버 등)이 남을 수 있다. 파이프로 받으면 그 자식이 끝날 때까지
+    기다리게 되므로 출력을 파일로 받는다. (출력, exit 또는 None)."""
+    with tempfile.TemporaryFile() as f:
+        p = subprocess.Popen(["sh", "-c", cmd], cwd=cwd, env=env, stdout=f, stderr=subprocess.STDOUT)
+        try:
+            code = p.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            taskkill = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
+            subprocess.run([taskkill, "/F", "/T", "/PID", str(p.pid)], capture_output=True)
+            p.kill()
+            p.wait()
+            code = None
+        f.seek(0)
+        return f.read(), code
+
+
 def run_cmd(cmd, cwd, env, timeout):
     """sh -c 로 실행. (exit 또는 None(시간 초과), 출력 발췌)."""
     if timeout <= 0:
         return None, "전체 시간 상한(--timeout) 소진으로 실행하지 않음"
-    p = subprocess.Popen(["sh", "-c", cmd], cwd=cwd, env=env, stdout=subprocess.PIPE,
-                         stderr=subprocess.STDOUT, start_new_session=True)
-    try:
-        out, _ = p.communicate(timeout=timeout)
-        code = p.returncode
-    except subprocess.TimeoutExpired:
+    if os.name == "nt":
+        out, code = _run_nt(cmd, cwd, env, timeout)
+    else:
+        p = subprocess.Popen(["sh", "-c", cmd], cwd=cwd, env=env, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, start_new_session=True)
         try:
-            os.killpg(p.pid, signal.SIGKILL)
-        except OSError:
-            pass
-        out, _ = p.communicate()
-        code = None
+            out, _ = p.communicate(timeout=timeout)
+            code = p.returncode
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except OSError:
+                pass
+            try:
+                out, _ = p.communicate(timeout=5)
+            except subprocess.TimeoutExpired as e:  # 스스로 떨어져 나간(setsid) 자식이 출력을 쥐고 있으면 그만 기다린다
+                out = e.output
+                p.stdout.close()
+                p.wait()
+            code = None
     text = (out or b"").decode("utf-8", "replace")
     if code is None:
         text += f"\n[증인] {timeout:.0f}초 시간 초과로 중단"
@@ -659,7 +697,7 @@ def witness(a):
                                 if not same_seed:
                                     try:
                                         def _root_norm(v, r):
-                                            return json.loads(json.dumps(v).replace(os.path.realpath(r), "<clone>").replace(r, "<clone>"))
+                                            return json.loads(_strip_root(json.dumps(v), r))
                                         vol = frozenset(_volatile_paths(_root_norm(_load_json_any(s1), seed_dir),
                                                                         _root_norm(_load_json_any(s2), seed2_dir)))
                                         row.setdefault("volatile", {})[rel] = sorted("/".join(map(str, v)) for v in vol)[:20]
@@ -718,4 +756,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    for _s in (sys.stdin, sys.stdout, sys.stderr):  # 윈도우의 파이프 기본 글자 방식(cp949·cp1252)은 ✓·—·이모지나 한글에서 멈춘다
+        if hasattr(_s, "reconfigure"):
+            _s.reconfigure(encoding="utf-8", errors="replace")
     sys.exit(main())
