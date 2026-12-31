@@ -6,7 +6,7 @@
 
 기본 템플릿은 `templates.md` 참조. 이 파일은 **유형별 추가/오버라이드**만 명시한다.
 
-**공통 규칙 (v0.9.0)**: `{REQUIRED_CHECK_ROWS}`에는 사람 없이 실행해 종료 코드로 판정할 수 있는 명령만 넣는다. 사람이 봐야 하는 확인은 `{HUMAN_CHECK_ROWS_OR_NONE}`(`- [!] H{K}: ...`)로 보내고 완료를 막지 않는다 — PRD가 막는 항목으로 정한 경우만 `(완료를 막음)` 표시. 명령마다 `acceptance.json` 항목을 하나 이상 연결한다.
+**공통 규칙 (v0.9.0)**: `{REQUIRED_CHECK_ROWS}`에는 사람 없이 실행해 종료 코드로 판정할 수 있는 명령만 넣는다. 사람이 봐야 하는 확인은 `{HUMAN_CHECK_ROWS_OR_NONE}`(`- [!] H{K}: ...`)로 보내고 완료를 막지 않는다 — PRD가 막는 항목으로 정한 경우만 `(완료를 막음)`(en `(blocks completion)`) 표시. 명령마다 `acceptance.json` 항목을 하나 이상 연결한다.
 
 ## 1. 기능 구현 (Feature)
 

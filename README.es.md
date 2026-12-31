@@ -170,7 +170,7 @@ El tipo de tarea se estima automáticamente a partir del contenido del PRD (coin
 
 ## Requisitos
 
-- [Claude Code](https://docs.anthropic.com/claude-code) CLI **v2.1.139+**
+- [Claude Code](https://docs.anthropic.com/claude-code) CLI **v2.1.139+** (el goal arranca por sí solo a partir de v2.1.287; en versiones anteriores, envía tú la última línea `/goal` de la respuesta)
 - Hooks activos (`disableAllHooks` / `allowManagedHooksOnly` sin establecer)
 
 ### Plugins opcionales (recomendados)

@@ -170,7 +170,7 @@ PRD 目录
 
 ## 环境要求
 
-- [Claude Code](https://docs.anthropic.com/claude-code) CLI **v2.1.139+**
+- [Claude Code](https://docs.anthropic.com/claude-code) CLI **v2.1.139+**（goal 自动启动需要 v2.1.287 或更高版本；更早的版本请自己发送回复末尾的 `/goal` 行）
 - hooks 已启用（未设置 `disableAllHooks` / `allowManagedHooksOnly`）
 
 ### 可选插件（推荐）

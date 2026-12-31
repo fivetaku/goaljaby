@@ -168,7 +168,7 @@ PRD 디렉토리
 
 ## 요구사항
 
-- [Claude Code](https://docs.anthropic.com/claude-code) CLI **v2.1.139+**
+- [Claude Code](https://docs.anthropic.com/claude-code) CLI **v2.1.139+** (골이 저절로 시작되는 것은 v2.1.287부터입니다. 그보다 낮으면 답의 마지막 `/goal` 줄을 직접 보내 주세요)
 - hooks 활성화 (`disableAllHooks` / `allowManagedHooksOnly` 미설정)
 
 ### 선택 플러그인 (권장)

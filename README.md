@@ -172,7 +172,7 @@ Task type is auto-estimated from PRD content (weighted Korean + English keyword 
 
 ## Requirements
 
-- [Claude Code](https://docs.anthropic.com/claude-code) CLI **v2.1.139+**
+- [Claude Code](https://docs.anthropic.com/claude-code) CLI **v2.1.139+** (the goal starts by itself on v2.1.287+; on older versions, send the last `/goal` line of the reply yourself)
 - Hooks active (`disableAllHooks` / `allowManagedHooksOnly` unset)
 
 ### Optional plugins (recommended)
