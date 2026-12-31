@@ -6,6 +6,7 @@
 2. 기대 산출물 PLAN.md: 마일스톤마다 작업 행 1개 이상, ID 중복 없음
 3. P5 약어 충돌: PROGRESS.md를 PR.md로 바꾸면 P5가 실패해야 한다(예외 규칙이 왜 필요한지 고정)
 4. 체크리스트 없는 기존 PLAN에서는 TASK_STATUS_RULE이 면제된다
+5. 막혔을 때의 부탁: PROGRESS의 `## 부탁` 절, RECOVERY의 부탁 칸, 헤딩 맵, 골 조건의 출구 문장(옛 문장도 S1 통과)
 """
 import re
 import sys
@@ -63,6 +64,31 @@ check("P5 약어 충돌 재현(치환하면 P5 실패)", any("P5_progress" in x 
 
 check("기존 PLAN은 TASK_STATUS_RULE 면제", verify_task_rule("/goal 아무 본문", False) == [])
 check("마커 빠지면 TASK_STATUS_RULE 실패", bool(verify_task_rule(goal.replace("`[!]`", ""), True)))
+
+templates = (ROOT / "skills/goaljaby/references/templates.md").read_text()
+def template(head):
+    return re.search(r"\n````md\n(.*?)\n````\n", templates[templates.index(head):], re.S).group(1)
+
+ASK_RULE = (
+    "답이 버튼으로 오든 대화로 오든 다른 일보다 먼저 정리한다. `확인` 줄로 정말 풀렸는지 보고, 풀렸으면 `[!]`를 `[x]`로 바꾸고 `- 결과: <날짜> <받은 답>`을 더한다(줄은 지우지 않는다). 풀린 `BLOCKED:` 줄은 모두 `~~`로 긋고 작업 마커를 `[>]`로 되돌려 이어서 한다. 안 풀렸으면 `[!]`로 두고 무엇이 아직인지 `이유`에 더한다."
+)
+for label, text in (("틀", template("\n## E. PROGRESS.md")), ("견본", (EXPECTED / "PROGRESS.md").read_text())):
+    check(f"PROGRESS {label}: 재개 순서 바로 아래 ## 부탁·첫 문단",
+          re.findall(r"^## (.+)$", text, re.M)[:2] == ["재개 순서", "부탁"] and f"## 부탁\n\n{ASK_RULE}\n\n(없음)\n" in text)
+    check(f"PROGRESS {label}: 첫 문단에 결과 칸", "`- 결과: <날짜> <받은 답>`" in text)
+for label, text in (("틀", template("\n## C. RECOVERY.md")), ("견본", (EXPECTED / "RECOVERY.md").read_text())):
+    missing = [k for k in ("부탁", "이유", "방법", "답", "주의", "확인", "원문") if not re.search(rf"^\s+- {k}: ", text, re.M)]
+    check(f"RECOVERY {label}: 부탁 칸", not missing, str(missing))
+    check(f"RECOVERY {label}: BLOCKED 한 줄", "`BLOCKED: <부탁 번호> <한 줄 사유>`" in text and "시도 1:" not in text)
+check("헤딩 맵: 부탁 | Requests 행", "| PROGRESS | 부탁 | Requests |\n" in templates)
+
+EXIT = "같은 검증이 3회 실패하거나 구조적으로 막히면 RECOVERY.md의 틀대로 PROGRESS.md `## 부탁`에 적고 `BLOCKED:` 한 줄을 남긴 뒤 멈춘다 — 이것도 정당한 종료다."
+OLD_EXIT = "같은 검증이 3회 실패하거나 구조적으로 막히면 PROGRESS.md에 `BLOCKED:` 사유·시도 3개·다음 안전한 선택지를 적고 멈춘다 — 이것도 정당한 종료다."
+check("골 조건: 공통 꼬리의 새 출구 문장", EXIT in templates[templates.index("공통 꼬리(모든 F"):templates.index("### F-1.")])
+check("골 조건: 견본의 새 출구 문장", goal.strip().endswith(EXIT))
+old_goal = goal.replace(EXIT, OLD_EXIT)
+f, _ = verify_condition_shape(old_goal)
+check("옛 출구 문장도 S1 통과", old_goal != goal and not any("S1" in x for x in f), str(f))
 
 print(f"\n{'OK' if not fails else 'FAILED'}: {len(fails)} failure(s)")
 sys.exit(1 if fails else 0)

@@ -8,7 +8,7 @@
 
 > **Puente PRD→/goal para Claude Code — documentos de revisión en tu idioma y, tras tu aprobación, el goal arranca de inmediato.**
 
-goaljaby toma una carpeta de PRD (manual o generada por `/show-me-the-prd`) y produce automáticamente cinco documentos de revisión **en tu idioma** (detectado automáticamente a partir de tu petición; el coreano y el inglés tienen soporte de primera clase con validación determinista de encabezados, los demás idiomas son best-effort) que envuelven un ciclo de verificación/recuperación — VALIDATION, RECOVERY, PLAN, PROGRESS y el cuerpo del comando `/goal`. El resumen de revisión se muestra directamente en el chat (sin archivos extra), y se antepone un resumen de 4 líneas a PROGRESS.md para el traspaso. Lees en tu propio idioma, apruebas una vez, y el goal comienza en el siguiente turno — el asistente emite la línea `/goal` por ti.
+goaljaby toma una carpeta de PRD (manual o generada por `/show-me-the-prd`) y produce automáticamente cinco documentos de revisión **en tu idioma** (detectado automáticamente a partir de tu petición; el coreano y el inglés tienen soporte de primera clase con validación determinista de encabezados, los demás idiomas son best-effort) que envuelven un ciclo de verificación/recuperación — VALIDATION, RECOVERY, PLAN, PROGRESS y el cuerpo del comando `/goal`. El resumen de revisión se muestra directamente en el chat (sin archivos extra), y se antepone un resumen de 4 líneas a PROGRESS.md para el traspaso. Lees en tu propio idioma, apruebas una vez, y el goal comienza enseguida — el asistente emite la línea `/goal` y el hook del plugin la ejecuta (sin copiar ni pegar).
 
 [Inicio rápido](#inicio-rápido) • [¿Por qué goaljaby?](#por-qué-goaljaby) • [Cómo funciona](#cómo-funciona) • [Archivos generados](#archivos-generados) • [Tipos de tarea](#tipos-de-tarea) • [Comandos](#comandos) • [Requisitos](#requisitos)
 
@@ -58,7 +58,8 @@ O simplemente dilo con naturalidad:
 - **Un PRD por sí solo no basta** — Un PRD dice *qué* construir. `/goal` exige además *cómo demostrar que está terminado* y *cómo recuperarse cuando algo sale mal*. Si falta cualquiera de los dos, el goal se queda en "parece plausible" o se desvía del alcance.
 - **Revisión en tu idioma, no plantillas en un idioma ajeno** — El idioma de salida sigue a tu petición (`output_lang`), nunca un valor por defecto fijo: quien escribe en coreano recibe 필수 검증 / 완료 기준 매핑, quien escribe en inglés recibe Required Checks / Acceptance Criteria Mapping. Una revisión que no puedes leer vacía de sentido la puerta de aprobación, así que los documentos se generan en el idioma que de verdad vas a leer.
 - **El resumen de revisión vive en el chat** — Sin archivo brief adicional. El Step 8 muestra el resumen de revisión directamente en el chat y antepone un resumen de 4 líneas a PROGRESS.md para que el traspaso siga funcionando.
-- **Apruebas una vez y el trabajo empieza** — Tras tu aprobación, el asistente emite `/goal {cuerpo}` en la última línea de su respuesta y la sesión inicia el goal en el siguiente turno. Lees el resumen de revisión, apruebas, y el trabajo comienza.
+- **Apruebas una vez y el trabajo empieza** — Tras tu aprobación, el asistente emite `/goal {cuerpo}` en la última línea de su respuesta y el hook del plugin ejecuta esa línea como comando `/goal` en cuanto termina el turno (0.8.0+, sin volver a escribirla). Lees el resumen de revisión, apruebas, y el trabajo comienza.
+- **Si se atasca, te lo pide en palabras sencillas** — El goal deja una petición que se entiende sin saber programar y se detiene. Cuando respondes, marca la petición como resuelta y sigue adelante.
 - **La compactación a 4.000 caracteres se impone, no se avisa** — El `/goal` de Claude Code tiene un techo de 4.000 caracteres. goaljaby aplica una compactación en 5 etapas y, si aun así no cabe, aborta limpiamente con un informe de desbordamiento estructural. Sin truncados silenciosos.
 - **Las PROTECTED_CLAUSES son irrecortables** — Condición de parada, bloqueo de alcance, regla de 3 intentos, directiva de lectura de documentos y actualización de PROGRESS se verifican con regex OR coreano+inglés tras la compactación (los encabezados se cruzan ko↔en; los demás idiomas recurren a comprobar la presencia de las claves de sección). Si falta alguna cláusula, el resultado se descarta.
 - **Puerta de aprobación humana obligatoria** — El AskUserQuestion del Step 9 no se puede saltar. El goal solo arranca tras tu aprobación explícita.
@@ -97,7 +98,7 @@ Directorio de PRD
 [Step 10] Tras la aprobación:
           • Registra la hora de inicio en PROGRESS.md
           • Emite `/goal {cuerpo}` como última línea de la respuesta
-          • La sesión inicia el goal en el siguiente turno
+          • El hook ejecuta esa línea como /goal → empieza el goal
 ```
 
 ---

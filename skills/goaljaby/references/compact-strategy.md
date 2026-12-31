@@ -29,7 +29,7 @@
 
 | ID | 검사 | 정규식 / 기준 |
 |----|------|------|
-| S1 | 막혔을 때의 출구 (`BLOCKED` 종료) | `BLOCKED` **그리고** `(멈춘다\|중단한다\|stop)` |
+| S1 | 막혔을 때의 출구 (`## 부탁`에 적고 `BLOCKED` 한 줄을 남긴 뒤 종료. 이미 만든 골의 옛 문장도 통과하도록 `부탁`은 요구하지 않는다) | `BLOCKED` **그리고** `(멈춘다\|중단한다\|stop)` |
 | S2 | 출력·종료 코드를 대화에 남기는 규칙 | `(종료 코드\|exit code)` **그리고** `(출력\|output)` |
 | S3 | 한 문단 | 본문에 빈 줄(`\n\s*\n`)이 없다 — 훅이 마지막 문단만 실행한다 |
 | L1 | 목표 길이 | 600자 이하. 넘으면 실패가 아니라 **경고** — 아래 5단계 중 2·4·5단계를 적용해 다시 잰다. 그래도 넘으면 Step 8 요약에 길이와 사유를 한 줄로 알린다 |
@@ -60,13 +60,13 @@ text = text.replace("  ", " ").strip()
 ```
 - 검증이 실패하면 먼저 실패 유형을 진단한다.
 - 에러를 침묵 처리하지 않는다. 테스트를 skip 처리하지 않는다.
-- 같은 검증이 3회(3 attempts) 실패하면 PROGRESS.md에 `BLOCKED:` 블록을 적고 멈춘다.
+- 같은 검증이 3회(3 attempts) 실패하면 PROGRESS.md `## 부탁`에 적고 `BLOCKED:` 한 줄을 남긴 뒤 멈춘다.
 - PLAN.md에 명시되지 않은 public API 변경은 금지한다.
 ```
 
 컴팩트 후:
 ```
-- scope 확장은 금지하고, 같은 검증이 3회 실패하면 PROGRESS.md에 `BLOCKED:`를 적고 멈춘다. 그 밖의 실패 처리는 RECOVERY.md를 따른다.
+- scope 확장은 금지하고, 같은 검증이 3회 실패하거나 구조적으로 막히면 RECOVERY.md의 틀대로 PROGRESS.md `## 부탁`에 적고 `BLOCKED:` 한 줄을 남긴 뒤 멈춘다 — 이것도 정당한 종료다. 그 밖의 실패 처리는 RECOVERY.md를 따른다.
 ```
 
 PROTECTED_CLAUSES P2·P3와 추가 검사 S1은 한 줄 안에 압축되어 정규식 매칭이 유지된다. BLOCKED 출구 문장 자체는 외부화하지 않는다 — 판정 모델이 정당한 종료를 알아보려면 조건 안에 있어야 한다.
@@ -149,6 +149,7 @@ TARGET_LEN = 600
 
 def verify_condition_shape(text: str) -> tuple[list[str], list[str]]:
     failures, warnings = [], []
+    # S1은 `부탁`을 요구하지 않는다. 이미 만든 골의 옛 출구 문장도 통과해야 한다
     if not (re.search(r"BLOCKED", text) and re.search(r"(멈춘다|중단한다|stop)", text)):
         failures.append("S1_blocked_exit: BLOCKED + stop phrase missing")
     if not (re.search(r"(종료 코드|exit code)", text) and re.search(r"(출력|output)", text)):

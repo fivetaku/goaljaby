@@ -20,7 +20,7 @@
 
 ## §헤딩 맵 (canonical heading set — Step 7 #6 검증과 1:1)
 
-생성 문서의 `## ` 헤딩은 `output_lang`에 맞춰 아래 표대로 렌더링한다. ko/en은 1급(결정론적 검증), 그 외 언어는 en 열을 번역한다. 슬롯(`{N}`,`{NAME}`)은 유지.
+생성 문서의 `## ` 헤딩은 `output_lang`에 맞춰 아래 표대로 렌더링한다. ko/en은 1급(결정론적 검증), 그 외 언어는 en 열을 번역한다. 단, `Requests`는 번역하지 않고 그대로 둔다(아래 부탁 칸 이름 참조). 슬롯(`{N}`,`{NAME}`)은 유지.
 
 | 파일 | ko | en |
 |------|-----|-----|
@@ -45,6 +45,7 @@
 | PLAN | 최종 완료 기준 | Final Completion Criteria |
 | PLAN | 마일스톤 {N}: {NAME} | Milestone {N}: {NAME} |
 | PROGRESS | 재개 순서 | Resume Order |
+| PROGRESS | 부탁 | Requests |
 | PROGRESS | 현재 골 | Current Goal |
 | PROGRESS | 현재 마일스톤 | Current Milestone |
 | PROGRESS | 체크포인트 커밋 | Checkpoint Commits |
@@ -63,6 +64,23 @@
 | VERIFY | CI 게이트 | CI Gates |
 | VERIFY | 브라우저 필요 항목 | Browser-Only Checks |
 | VERIFY | 판정과 환류 | Verdict and Feedback |
+
+**부탁 칸 이름** — RECOVERY.md의 부탁 틀과 PROGRESS.md의 `## 부탁`(en `## Requests`)에서 똑같이 쓰는 이름이다.
+
+| ko | en |
+|------|-----|
+| 부탁 | Request |
+| 이유 | Why |
+| 방법 | How |
+| 답 | Answers |
+| 주의 | Caution |
+| 확인 | Check |
+| 원문 | Raw |
+| 결과 | Result |
+| 없음 | none |
+| 했어요 | Done |
+
+`output_lang`이 ko면 ko 이름을 쓴다. 그 밖의 모든 언어는 **en 이름을 번역하지 않고 그대로** 쓰고 값만 그 언어로 쓴다(절 이름 `## Requests`도 같다). 진행 보드(playmaker)가 이 이름으로 읽기 때문이다. "없음/none", "했어요/Done"도 같은 규칙이다.
 
 > 본문 단락·체크리스트·표 내용도 `output_lang`으로 번역한다(식별자 제외). F-1~F-6의 `/goal` 본문도 동일하되, PROTECTED_CLAUSES 앵커(정지조건/scope/3회/문서참조/PROGRESS)와 추가 검사 앵커(`BLOCKED`, 출력·종료 코드)는 `compact-strategy.md`의 ko·en OR 정규식에 매칭되게 유지한다. `acceptance.json`은 키 이름(`id`·`criterion`·`check_command`·`passes`·`evidence`)을 번역하지 않는다.
 
@@ -91,7 +109,7 @@
 
 ## 사람 확인 항목
 
-사람이 눈으로 봐야 하는 확인이다. 골은 사람 없이 돌기 때문에 이 항목은 **필수 검증이 아니며 완료를 막지 않는다** — `{PRD_FILE}`이 막는 항목으로 정한 경우만 예외다(줄 끝에 `(완료를 막음)` 표시). 골은 이 항목을 `[!]`로 남겨 두고 끝낸다. 막는 항목이 남아 있으면 다른 일을 다 끝낸 뒤 PROGRESS.md에 `BLOCKED: 사람 확인 필요`를 적고 멈춘다.
+사람이 눈으로 봐야 하는 확인이다. 골은 사람 없이 돌기 때문에 이 항목은 **필수 검증이 아니며 완료를 막지 않는다** — `{PRD_FILE}`이 막는 항목으로 정한 경우만 예외다(줄 끝에 `(완료를 막음)` 표시). 골은 이 항목을 `[!]`로 남겨 두고 끝낸다. 막는 항목이 남아 있으면 다른 일을 다 끝낸 뒤 RECOVERY.md의 BLOCKED 종료대로 부탁을 적고 멈춘다(작업 ID 자리에는 `H1` 같은 항목 번호를 적는다). 답을 받아 확인이 끝난 막는 항목은 이 줄도 `[x]`로 바꾼다.
 
 {HUMAN_CHECK_ROWS_OR_NONE}
 
@@ -169,7 +187,7 @@
 5. 가장 작은 관련 검증부터 재실행하고, 출력과 종료 코드를 대화에 보인다.
 6. PROGRESS.md를 업데이트한다.
 
-증인 환류: 골 끝의 증인 판정(VERIFY.md)이 REJECT면 지적된 항목과 관련된 PLAN.md 작업을 `[!]`로 되돌리고, 증인이 남긴 `witness-report.json`의 실패 출력을 1번 입력으로 삼아 이 실패 루프를 그대로 돈다. 고친 뒤 증인 재검증을 다시 받는다. 증인 재검증은 최대 3회이고, 3회째에도 REJECT면 아래 BLOCKED 종료로 간다.
+증인 환류: 골 끝의 증인 판정(VERIFY.md)이 REJECT면 지적된 항목과 관련된 PLAN.md 작업을 `[ ]`로 되돌리고, 증인이 남긴 `witness-report.json`의 실패 출력을 1번 입력으로 삼아 이 실패 루프를 그대로 돈다. 고친 뒤 증인 재검증을 다시 받는다. 증인 재검증은 최대 3회이고, 3회째에도 REJECT면 아래 BLOCKED 종료로 간다.
 
 요구사항이 모호하면 되돌리기 쉬운 쪽을 골라 PROGRESS.md `결정 기록`에 남기고 계속한다. 되돌리기 어려운 결정(데이터 삭제, 외부 발송, public API 확정 등)만 아래 BLOCKED 종료로 넘긴다.
 
@@ -178,17 +196,25 @@
 같은 검증이 서로 다른 3회 시도(3 attempts) 후에도 실패하거나, 구조적으로 막혀 더 할 수 있는 안전한 일이 없으면(권한·외부 서비스·사람만 정할 수 있는 결정·완료를 막는 사람 확인 항목):
 
 1. 자기 변경 중 검증을 깬 부분을 되돌려 마지막으로 검증을 통과한 커밋 상태로 맞춘다(되돌리기 규칙).
-2. PROGRESS.md의 `리스크 / 블로커`에 다음 형식으로 적는다.
+2. PROGRESS.md의 `## 부탁`에 부탁 하나마다 한 묶음을 적는다. 사람이 정하거나 해 줘야 이어지는 것만 적는다. 사람이 할 일이 없으면 부탁을 만들지 않고 3번만 한다.
    ```text
-   BLOCKED: <한 줄 사유>
-   - 실패한 명령 또는 기준: <명령>
-   - 시도 1: <변경> → <결과>
-   - 시도 2: <변경> → <결과>
-   - 시도 3: <변경> → <결과>
-   - 다음 안전한 선택지: <사람이 고를 수 있는 길 1~2개>
+   - [!] Q1 · <작업 ID> · <오늘 날짜>
+     - 부탁: <사람이 정할 것이나 할 일 한 문장>
+     - 이유: <왜 사람이 해야 하는지, 답하면 무엇이 이어지는지>
+     - 방법: <직접 해야 하는 일이면 어디서 무엇을 하는지. 고르는 일이면 이 줄을 뺀다>
+     - 답: <누를 수 있는 답> (<고르면 생기는 일>) | <다른 답> (<고르면 생기는 일>)
+     - 주의: <되돌릴 수 없거나 돈이 들거나 밖으로 나가는 답의 이름과 까닭. 그런 답이 없으면 "없음">
+     - 확인: <이 부탁이 풀렸는지 알 수 있는 명령이나 파일>
+     - 원문: <개발자용 사유 한 줄. 명령, 오류, 기준 번호>
    ```
-3. 막힌 작업의 PLAN.md 마커를 `[!]`로 바꾼다.
-4. 같은 내용을 대화에 보이고 **작업을 멈춘다.** 이것도 정당한 종료다. 사람이 PROGRESS.md를 보고 결정한 뒤 골을 다시 시작한다.
+   부탁, 이유, 답, 주의는 개발을 모르는 사람이 읽는다. 파일 이름, 명령, 영어 약어, 작업 번호를 쓰지 않는다. 꼭 필요한 이름은 방법, 확인, 원문에만 둔다. 직접 해야 하는 일이면 첫 답은 "했어요"로 적는다. 답에는 누르기만 해도 뜻이 통하는 것만 둔다. 주소나 이름처럼 글로 적어 줘야 하는 것은 방법에 "이 대화에 적어 주세요"라고 쓰고, 답에는 "나중에 할게요"만 남긴다.
+3. `리스크 / 블로커`에는 `BLOCKED: <부탁 번호> <한 줄 사유>`만 적는다.
+4. 막힌 작업의 PLAN.md 마커를 `[!]`로 바꾼다.
+5. 같은 부탁을 대화에 보이고 **작업을 멈춘다.** 이것도 정당한 종료다.
+
+부탁 번호는 이미 있는 번호에 이어서 붙이고 다시 쓰지 않는다(Q2, Q3 …). 부탁이 여럿이면 `BLOCKED:` 줄도 부탁마다 한 줄씩 적는다. 사람이 할 일이 없으면 번호 없이 `BLOCKED: <한 줄 사유>`만 적고, 작업 마커는 `[!]`로 바꾸지 않은 채 그 사유를 대화에 보이고 멈춘다.
+
+답을 받으면 PROGRESS.md의 `## 부탁` 첫 문단대로 정리하고 그 부탁이 걸린 작업까지 마친다. 남은 작업이 있으면 `goal-command.md`의 `/goal` 줄을 답의 마지막 문단에 그대로 적어 골을 다시 시작한다(Codex에서는 맨 앞의 `/goal `만 뺀 본문으로 `create_goal`을 부르고, 그 도구가 없으면 그 본문대로 바로 이어서 한다).
 
 ## git 체크포인트
 
@@ -263,7 +289,7 @@
 - 모든 작업 줄이 `[x]`다 (완료를 막지 않는 사람 확인 항목만 `[!]`로 남을 수 있다)
 - VALIDATION.md 필수 검증 표의 모든 명령이 기대 결과대로 끝났고, 그 출력과 종료 코드가 대화에 있다
 - `acceptance.json`의 모든 `passes`가 `true`이고 `evidence`가 채워져 있다
-- VERIFY.md 증인 판정이 ACCEPT다 (판정 줄과 `witness-report.json` 경로가 대화에 있다)
+- VERIFY.md 증인 판정이 ACCEPT다 (판정 줄과 `witness-report.json` 경로가 대화에 있다. UNKNOWN은 VERIFY.md `판정과 환류`대로 남은 항목을 모두 닫으면 ACCEPT로 본다)
 - scope 위반이 없다
 ````
 
@@ -310,12 +336,13 @@
 - 예: ✗ 마일스톤 `T1 파일럿 3팔 실행` → ✓ `첫 과제로 시험 실행`
 - 예: ✗ 목표 `T1~T3 × A·B·C 팔 9런을 ... 블라인드 채점으로 비교` → ✓ `개발 과제 3개를 세 가지 방식으로 한 번씩, 모두 9번 개발시키고 ... 이름 가린 채점으로 비교한다`
 - 이 규칙은 PLAN의 목표·목적·범위·완료 조건과 VALIDATION·RECOVERY·PROGRESS 본문 문장에도 똑같이 적용한다. 명령어·파일명·`{SLOT}`·작업 ID는 바꾸지 않는다.
+- PROGRESS.md `## 부탁`의 부탁·이유·답·주의 칸은 개발을 모르는 사람이 읽는다.
 
 ---
 
 ## E. PROGRESS.md (초기 빈 템플릿)
 
-`## 재개 순서`는 고정 문구다 — 항상 파일 맨 위에 두고 실행 중에 고치지 않는다(Step 8 요약은 이 섹션 바로 아래에 넣는다).
+`## 재개 순서`는 고정 문구다 — 항상 파일 맨 위에 두고 실행 중에 고치지 않는다. 그 바로 아래가 `## 부탁`이고, Step 8 요약은 `## 부탁` 섹션 아래에 넣는다.
 
 ````md
 # PROGRESS
@@ -324,11 +351,17 @@
 
 골을 처음 시작할 때, 대화가 요약된 뒤, 기억이 확실하지 않을 때 이 순서를 그대로 따른다.
 
-1. 이 파일(PROGRESS.md)을 끝까지 읽는다. `BLOCKED:` 줄이 아직 풀리지 않았으면 그 사유부터 본다.
-2. PLAN.md에서 `[>]` 줄을 찾는다. 없으면 첫 `[ ]` 줄이 다음 작업이다.
+1. 이 파일(PROGRESS.md)을 끝까지 읽는다. `## 부탁`에 `[!]`가 있으면 그 절 첫 문단대로 먼저 정리한다. 부탁 번호가 없는 `BLOCKED:` 줄이 남아 있으면 그 사유부터 보고, 풀렸으면 `~~`로 긋는다.
+2. PLAN.md에서 `[>]` 줄을 찾는다(여럿이면 맨 위부터 한다). 없으면 첫 `[ ]` 줄이 다음 작업이다.
 3. `git log --oneline -5`로 마지막 체크포인트 커밋을 확인하고 아래 `체크포인트 커밋`과 맞는지 본다.
 4. VALIDATION.md 필수 검증 명령을 한 번씩 돌려 지금 상태를 확인하고, 출력과 종료 코드를 대화에 보인다.
 5. 그 작업부터 이어서 한다.
+
+## 부탁
+
+답이 버튼으로 오든 대화로 오든 다른 일보다 먼저 정리한다. `확인` 줄로 정말 풀렸는지 보고, 풀렸으면 `[!]`를 `[x]`로 바꾸고 `- 결과: <날짜> <받은 답>`을 더한다(줄은 지우지 않는다). 풀린 `BLOCKED:` 줄은 모두 `~~`로 긋고 작업 마커를 `[>]`로 되돌려 이어서 한다. 안 풀렸으면 `[!]`로 두고 무엇이 아직인지 `이유`에 더한다.
+
+(없음)
 
 ## 현재 골
 
@@ -375,7 +408,7 @@ PLAN.md의 마일스톤 1부터 시작
 
 {OPEN_QUESTIONS_FROM_PRD_OR_NONE}
 
-막혀서 멈출 때는 이 섹션에 `BLOCKED:` 블록을 적는다(형식은 RECOVERY.md).
+막혀서 멈출 때는 이 섹션에 `BLOCKED:` 한 줄을 적는다(형식은 RECOVERY.md). 사람이 정하거나 할 일은 위 `부탁`에 적는다.
 
 ## 인수인계 메모
 
@@ -397,18 +430,18 @@ PLAN.md의 마일스톤 1부터 시작
 3. **첫 행동** — `{PRD_FILE}`, PLAN.md, VALIDATION.md, RECOVERY.md, PROGRESS.md를 읽고 재개 순서를 따른다.
 4. **작업 상태 규칙** — PLAN.md 마커 `[>]`/`[x]`/`[!]`, PROGRESS.md를 업데이트.
 5. **지켜야 할 제약** — scope 확장 금지, 테스트를 지우거나 건너뛰지 않기, 작업 유형별 금지 하나.
-6. **막혔을 때의 출구** — 같은 검증 3회 실패 또는 구조적으로 막힘 → PROGRESS.md에 `BLOCKED:` 사유·시도 3개·다음 안전한 선택지를 적고 멈춘다. 이것도 정당한 종료다. 이 출구가 없으면 판정 모델이 계속 "아직"이라고 답해 같은 자리를 맴돈다.
+6. **막혔을 때의 출구** — 같은 검증이 3회 실패하거나 구조적으로 막히면 RECOVERY.md의 틀대로 PROGRESS.md `## 부탁`에 적고 `BLOCKED:` 한 줄을 남긴 뒤 멈춘다 — 이것도 정당한 종료다. 이 출구가 없으면 판정 모델이 계속 "아직"이라고 답해 같은 자리를 맴돈다.
 
 규칙:
 - **목표 600자 이하, 빈 줄 없는 한 문단.** 상한 4,000자는 공식 제한일 뿐이다. 600자를 넘으면 `compact-strategy.md`의 줄이기 단계를 먼저 적용한다.
 - 마일스톤 목록·실패 처리 절차·검증 명령 전체를 조건에 옮겨 적지 않는다.
 - 아래 F-1~F-6은 한국어 표기 예시다. 생성 시 `output_lang`으로 옮기되, PROTECTED_CLAUSES P1~P5와 추가 검사(BLOCKED 출구·출력/종료 코드 증거) 앵커가 계속 매칭되어야 한다(Step 7, `compact-strategy.md`). `output_lang`이 ko/en이 아니면 각 앵커에 ko 또는 en 표현을 남긴다.
-- 영어 렌더링 예(F-2): `/goal Done when every task in PLAN.md is [x] and all VALIDATION.md required checks pass. Show each check command's real output and exit code in the conversation. First Read {PRD_FILE}, PLAN.md, VALIDATION.md, RECOVERY.md, PROGRESS.md and follow the PROGRESS.md resume order. ... Do not expand scope beyond {PRD_FILE} and PLAN.md ... Update PROGRESS.md after each task. If the same check fails 3 attempts or you are structurally blocked, write BLOCKED: with the reason, the 3 attempts and the next safe options in PROGRESS.md and stop — that is a valid end.`
+- 영어 렌더링 예(F-2): `/goal Done when every task in PLAN.md is [x] and all VALIDATION.md required checks pass. Show each check command's real output and exit code in the conversation. First Read {PRD_FILE}, PLAN.md, VALIDATION.md, RECOVERY.md, PROGRESS.md and follow the PROGRESS.md resume order. ... Do not expand scope beyond {PRD_FILE} and PLAN.md ... Update PROGRESS.md after each task. If the same check fails 3 attempts or you are structurally blocked, write the request in PROGRESS.md `## Requests` using the RECOVERY.md form, leave one BLOCKED: line, and stop. That is a valid end.`
 
 공통 꼬리(모든 F에 그대로 붙는 부분, `{TYPE_CONSTRAINT}`만 유형별로 바뀜):
 
 ```text
-각 검증 명령의 실제 출력과 종료 코드(exit code)를 대화에 그대로 보이고, acceptance.json은 그 검증을 돌린 뒤에만 `passes`를 바꾼다. 마지막에 VERIFY.md 증인 판정 ACCEPT를 대화에 보이고, REJECT면 RECOVERY.md대로 고쳐 다시 받는다. 먼저 {PRD_FILE}, PLAN.md, VALIDATION.md, RECOVERY.md, PROGRESS.md를 읽고 PROGRESS.md의 재개 순서를 따른다. 작업을 시작하면 PLAN.md의 해당 줄을 `[>]`, 끝나면 `[x]`, 사람 판단이 필요하면 `[!]`로 바꾸고, 작업마다 PROGRESS.md를 업데이트한다. {PRD_FILE}와 PLAN.md 밖으로 scope 확장은 금지하고 {TYPE_CONSTRAINT}, 테스트를 지우거나 건너뛰지 않는다. 같은 검증이 3회 실패하거나 구조적으로 막히면 PROGRESS.md에 `BLOCKED:` 사유·시도 3개·다음 안전한 선택지를 적고 멈춘다 — 이것도 정당한 종료다.
+각 검증 명령의 실제 출력과 종료 코드(exit code)를 대화에 그대로 보이고, acceptance.json은 그 검증을 돌린 뒤에만 `passes`를 바꾼다. 마지막에 VERIFY.md 증인 판정 ACCEPT를 대화에 보이고, REJECT면 RECOVERY.md대로 고쳐 다시 받는다. 먼저 {PRD_FILE}, PLAN.md, VALIDATION.md, RECOVERY.md, PROGRESS.md를 읽고 PROGRESS.md의 재개 순서를 따른다. 작업을 시작하면 PLAN.md의 해당 줄을 `[>]`, 끝나면 `[x]`, 사람 판단이 필요하면 `[!]`로 바꾸고, 작업마다 PROGRESS.md를 업데이트한다. {PRD_FILE}와 PLAN.md 밖으로 scope 확장은 금지하고 {TYPE_CONSTRAINT}, 테스트를 지우거나 건너뛰지 않는다. 같은 검증이 3회 실패하거나 구조적으로 막히면 RECOVERY.md의 틀대로 PROGRESS.md `## 부탁`에 적고 `BLOCKED:` 한 줄을 남긴 뒤 멈춘다 — 이것도 정당한 종료다.
 ```
 
 아래 각 유형은 **끝난 상태 문장**과 `{TYPE_CONSTRAINT}`만 정한다. 실제 본문 = `/goal ` + 끝난 상태 문장 + 공통 꼬리.
@@ -541,8 +574,8 @@ python3 -I -X utf8 {OUTPUT_DIR}/verify_witness.py --repo {REPO_ROOT} --seed {SEE
 - 판정: 검사 실패·보호 산출물 변경·API 실패 중 하나라도 있으면 REJECT / 그 밖에 `unknown`이 남으면 UNKNOWN / 모두 통과면 ACCEPT.
 - seed(변경 전)에서도 통과하는 검사는 `non_discriminating`으로 표시된다 — 결과물을 가려내지 못하는 검사라는 뜻이며, 그것만으로 거절하지는 않는다. seed에 추적 파일이 없는 새 레포(greenfield)는 이 검사를 건너뛰고 그 사실을 `notes`에 적는다.
 - 증인은 판정 줄(`ACCEPT`/`REJECT`/`UNKNOWN`)과 `witness-report.json` 경로, critical 지적 목록만 골 세션에 돌려준다.
-- 증인 판정이 REJECT면 골 세션이 지적된 PLAN.md 작업을 `[!]`로 되돌리고 RECOVERY.md 실패 루프로 고친 뒤 증인 재검증을 다시 받는다. 증인 재검증은 최대 3회이고, 3회째도 REJECT면 PROGRESS.md에 `BLOCKED:`를 적고 멈춘다.
-- UNKNOWN이면 남은 `unknowns`를 PROGRESS.md `리스크 / 블로커`에 옮겨 적는다. 원인이 환경(속도 제한·브라우저 필요)이면 사람이 확인할 항목으로 넘긴다.
+- 증인 판정이 REJECT면 골 세션이 지적된 PLAN.md 작업을 `[ ]`로 되돌리고 RECOVERY.md 실패 루프로 고친 뒤 증인 재검증을 다시 받는다. 증인 재검증은 최대 3회이고, 3회째도 REJECT면 RECOVERY.md의 BLOCKED 종료대로 멈춘다.
+- UNKNOWN이면 남은 `unknowns`를 PROGRESS.md `리스크 / 블로커`에 옮겨 적고 하나씩 닫는다. 골 세션이 그 항목을 직접 돌린 출력과 종료 코드가 대화에 있으면 닫힌 것이다(없으면 지금 돌려서 보인다). 사람이 눈으로 봐야만 알 수 있으면 RECOVERY.md의 BLOCKED 종료대로 `## 부탁`에 적고 멈춘다. 모두 닫히면 ACCEPT로 보고, 대화에 `ACCEPT`와 항목마다 닫은 근거, `witness-report.json` 경로를 보인다.
 ````
 
 슬롯 규칙:
